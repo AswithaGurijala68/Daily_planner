@@ -1,0 +1,30 @@
+{
+  "name": "PocketBell — Doraemon Student Planner",
+  "short_name": "PocketBell",
+  "description": "Cute, calm, Doraemon-inspired weekly and monthly student timetable planner with live session countdowns and smart reminders.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F5FAFF",
+  "theme_color": "#62B6F5",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
