@@ -40,7 +40,7 @@ function ProtectedApp() {
           <Routes>
             <Route path="/" element={<DashboardPage onOpenTaskModal={openTaskModal} />} />
             <Route path="/weekly" element={<WeeklyPlannerPage onOpenTaskModal={openTaskModal} />} />
-            <Route path="/monthly" element={<MonthlyPlannerPage onOpenTaskModal={openTaskModal} />} />
+            <Route path="/monthly" element={<MonthlyPlannerPage />} />
             <Route path="/personal" element={<PersonalTasksPage />} />
             <Route path="/pending" element={<PendingTasksPage onOpenTaskModal={openTaskModal} />} />
             <Route path="/categories" element={<CategoriesPage />} />

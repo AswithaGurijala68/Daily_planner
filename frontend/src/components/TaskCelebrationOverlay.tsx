@@ -1,5 +1,5 @@
 import confetti from 'canvas-confetti';
-import { Pause, Play, Sparkles, X } from 'lucide-react';
+import { Heart, Pause, Play, Sparkles, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { usePlanner } from '../context/PlannerContext';
 
@@ -12,8 +12,8 @@ export function TaskCelebrationOverlay() {
     setPaused(false);
     try {
       confetti({
-        particleCount: 48,
-        spread: 65,
+        particleCount: 55,
+        spread: 70,
         origin: { x: 0.88, y: 0.82 },
         colors: ['#56B4F9', '#FF8FB8', '#FFD95A', '#86EFAC', '#C4B5FD'],
       });
@@ -34,15 +34,21 @@ export function TaskCelebrationOverlay() {
         className="pointer-events-auto relative rounded-3xl bg-white/95 backdrop-blur-md border-2 shadow-2xl p-4 flex items-center gap-3.5 overflow-hidden"
         style={{ borderColor: taskCelebration.character.accentColor }}
       >
-        {/* Subtle floating sparkles */}
+        {/* Floating sparkles & hearts */}
         <Sparkles
           className={`w-4 h-4 text-amber-400 absolute top-2.5 left-3 ${
             paused ? '' : 'animate-sparkle-pop'
           }`}
           aria-hidden="true"
         />
+        <Heart
+          className={`w-3.5 h-3.5 text-pink-400 fill-pink-400 absolute top-2.5 right-16 ${
+            paused ? '' : 'animate-sparkle-pop'
+          }`}
+          aria-hidden="true"
+        />
         <Sparkles
-          className={`w-3.5 h-3.5 text-pink-400 absolute bottom-3 left-20 ${
+          className={`w-3.5 h-3.5 text-sky-400 absolute bottom-3 left-20 ${
             paused ? '' : 'animate-sparkle-pop'
           }`}
           aria-hidden="true"
@@ -69,9 +75,10 @@ export function TaskCelebrationOverlay() {
           </span>
         </div>
 
-        <div className="flex-1 min-w-0 pr-5">
-          <p className="text-xs font-extrabold text-pink-500 uppercase tracking-wide">
-            Task Completed!
+        <div className="flex-1 min-w-0 pr-6">
+          <p className="text-xs font-extrabold text-pink-500 uppercase tracking-wide flex items-center gap-1">
+            <span>Task Completed!</span>
+            <Heart className="w-3 h-3 fill-pink-500 text-pink-500" aria-hidden="true" />
           </p>
           <p className="mt-0.5 text-sm font-extrabold text-slate-800 leading-snug">
             {taskCelebration.message}

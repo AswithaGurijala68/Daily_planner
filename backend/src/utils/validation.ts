@@ -116,3 +116,26 @@ export const personalTaskRemindAgainSchema = z.object({
   dueDate: z.string().regex(dateRegex, 'Invalid dueDate (YYYY-MM-DD)'),
   reminderTime: z.string().regex(timeRegex, 'Invalid reminderTime (HH:MM)'),
 });
+
+export const monthlyTaskCreateSchema = z.object({
+  year: z.number().int().min(2000).max(2100),
+  month: z.number().int().min(1).max(12),
+  weekNumber: z.number().int().min(1).max(6),
+  title: z.string().trim().min(1, 'Task title is required').max(255),
+  description: z.string().trim().max(2000).nullable().optional(),
+  color: z.string().regex(hexColorRegex).default('#93C5FD'),
+});
+
+export const monthlyTaskUpdateSchema = z.object({
+  year: z.number().int().min(2000).max(2100).optional(),
+  month: z.number().int().min(1).max(12).optional(),
+  weekNumber: z.number().int().min(1).max(6).optional(),
+  title: z.string().trim().min(1, 'Task title is required').max(255).optional(),
+  description: z.string().trim().max(2000).nullable().optional(),
+  color: z.string().regex(hexColorRegex).optional(),
+  status: z.enum(['pending', 'completed']).optional(),
+});
+
+export const monthlyTaskStatusSchema = z.object({
+  status: z.enum(['pending', 'completed']),
+});

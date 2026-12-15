@@ -149,7 +149,17 @@ async function run() {
     assert.equal(aRange.body.tasks[0].completed, true);
     assert.equal(aRange.body.tasks[2].completed, false);
 
-    // 6b. Personal tasks CRUD + status + Remind Me Again + User B isolation
+    // 6b. Personal tasks mandatory reminderTime validation + CRUD + status + Remind Me Again + isolation
+    const ptMissingTime = await req('/personal-tasks', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenA}` },
+      body: JSON.stringify({
+        title: 'Missing time test',
+        dueDate: '2026-12-15',
+      }),
+    });
+    assert.equal(ptMissingTime.status, 400);
+
     const ptCreate = await req('/personal-tasks', {
       method: 'POST',
       headers: { Authorization: `Bearer ${tokenA}` },
@@ -175,6 +185,7 @@ async function run() {
     });
     assert.equal(ptComplete.status, 200);
     assert.equal(ptComplete.body.task.status, 'completed');
+    assert.ok(ptComplete.body.celebration?.character?.id);
 
     const ptSnooze = await req(`/personal-tasks/${ptId}/remind-again`, {
       method: 'POST',
@@ -184,6 +195,40 @@ async function run() {
     assert.equal(ptSnooze.status, 200);
     assert.equal(ptSnooze.body.task.status, 'pending');
     assert.equal(ptSnooze.body.task.reminderTime, '21:30');
+
+    // 6c. Independent Monthly Planner tasks CRUD + verifies Weekly tasks remain untouched
+    const mtCreate = await req('/monthly-tasks', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenA}` },
+      body: JSON.stringify({
+        year: 2026,
+        month: 12,
+        weekNumber: 3,
+        title: 'Monthly Physics Goal',
+        description: 'Finish Chapters 4-6',
+        color: '#93C5FD',
+      }),
+    });
+    assert.equal(mtCreate.status, 201);
+    const mtId = mtCreate.body.task.id as string;
+
+    // Verify Weekly Planner range did NOT get a task from monthly creation
+    const aRangeAfterMonthly = await req('/tasks/range?startDate=2026-12-01&endDate=2026-12-31', {
+      headers: { Authorization: `Bearer ${tokenA}` },
+    });
+    assert.equal(
+      aRangeAfterMonthly.body.tasks.some((t: { title: string }) => t.title === 'Monthly Physics Goal'),
+      false,
+    );
+
+    const mtComplete = await req(`/monthly-tasks/${mtId}/status`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${tokenA}` },
+      body: JSON.stringify({ status: 'completed' }),
+    });
+    assert.equal(mtComplete.status, 200);
+    assert.equal(mtComplete.body.task.status, 'completed');
+    assert.ok(mtComplete.body.celebration?.character?.id);
 
     // 7. Forgot + reset password + login
     const fp = await req('/auth/forgot-password', {

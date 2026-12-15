@@ -93,7 +93,62 @@ cd frontend
 npm run build
 ```
 
+## Production Deployment (Hosted MySQL + Render + Vercel)
+
+See [.env.production.example](.env.production.example) for a complete variable template (never commit real secrets).
+
+### Step 1: Provision Hosted MySQL (Aiven, TiDB Cloud, Railway, DigitalOcean, or AWS RDS)
+1. Create a MySQL 8 database (e.g., `doraemon_planner`) and note your host, port, database name, username, password, and TLS/CA requirements.
+2. Migrations run **automatically and idempotently** on backend startup (`runMigrations()` tracks applied `.sql` files in `schema_migrations` and never deletes existing data). You can also run them manually against production from your machine before switching traffic:
+   ```bash
+   cd backend
+   DB_HOST=... DB_PORT=... DB_NAME=... DB_USER=... DB_PASSWORD=... DB_SSL=true npm run migrate
+   ```
+
+### Step 2: Generate Production VAPID Keys
+Generate a dedicated VAPID key pair once:
+```bash
+npx web-push generate-vapid-keys
+```
+
+### Step 3: Deploy Backend on Render
+1. Create a **New Web Service** on Render connected to your GitHub repo (or use `render.yaml`).
+2. Configure:
+   - **Root Directory**: `backend`
+   - **Build Command**: `npm ci && npm run build`
+   - **Start Command**: `npm start`
+   - **Health Check Path**: `/api/health`
+3. Add Environment Variables in Render:
+   - `NODE_ENV=production`
+   - `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` (or `DATABASE_URL`)
+   - `DB_SSL=true` (and `DB_SSL_CA` if your provider gives a custom CA certificate)
+   - `JWT_SECRET` (random string >= 32 characters)
+   - `JWT_EXPIRES_IN=7d`
+   - `CORS_ORIGIN=https://your-vercel-app.vercel.app` (comma-separated if using a custom domain too)
+   - `APP_URL=https://your-vercel-app.vercel.app`
+   - `VAPID_SUBJECT=mailto:your-email@example.com`
+   - `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`
+   - `ENABLE_SCHEDULER=true`
+4. Render injects `PORT` automatically and the server binds to `process.env.PORT`.
+
+### Step 4: Deploy Frontend on Vercel
+1. Import the repository on Vercel and set:
+   - **Root Directory**: `frontend`
+   - **Framework Preset**: `Vite`
+   - **Build Command**: `npm run build`
+   - **Output Directory**: `dist`
+2. Add Environment Variable in Vercel:
+   - `VITE_API_URL=https://your-render-backend.onrender.com/api`
+3. `frontend/vercel.json` is included so SPA client-side routes (`/weekly`, `/monthly`, `/personal`, `/pending`, `/settings`, `/reset-password`) resolve cleanly and `/sw.js` is served with `Cache-Control: no-cache`.
+4. After Vercel gives you the live `https://...vercel.app` URL, verify it matches `CORS_ORIGIN` and `APP_URL` in Render.
+
+### Reminder Scheduler Reliability When the Website Is Closed
+- **Render Starter / Always-On Web Service (Recommended)**: The built-in 20-second `schedulerService` runs continuously in-process, checking MySQL `tasks` and `personal_tasks` and sending Web Push notifications 24/7.
+- **Render Free Web Service**: Render Free spins down web services after ~15 minutes without incoming HTTP traffic, which pauses in-process timers until the next request. To keep reminders firing reliably on Free tier:
+  1. Set `SCHEDULER_SECRET` in Render, and
+  2. Configure a **Render Cron Job** (or external cron service running every 1 minute) to `POST https://your-render-backend.onrender.com/api/notifications/scheduler-tick` with header `x-scheduler-secret: <SCHEDULER_SECRET>` (or upgrade the Render Web Service to an always-on instance).
+
 ## External Configuration Notes
 
-- **Web Push Notifications**: The backend automatically generates and persists VAPID keys in MySQL (`system_config`) on first boot so Web Push works out of the box locally without manual key generation. For production deployments across restarts or clusters, set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` in `.env`. Note that browsers require `https://` (or `http://localhost`) for Service Workers and PushManager.
-- **Forgot Password Emails**: If `SMTP_HOST` is configured in `.env`, password reset links are sent via email (`nodemailer`). When `SMTP_HOST` is empty in local development (`NODE_ENV=development`), the backend logs the reset URL and returns a development reset link directly in the response so password reset can be used and tested locally without an external SMTP provider.
+- **Web Push Notifications**: Browsers require `https://` (or `http://localhost`) for Service Workers and `PushManager`. Both Vercel and Render serve over HTTPS automatically.
+- **Forgot Password Emails**: Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, and `SMTP_FROM` in Render for real email delivery in production. In `NODE_ENV=production`, dev reset tokens are never exposed in API responses.

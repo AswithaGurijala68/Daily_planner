@@ -50,6 +50,11 @@ export function Layout({ children }: LayoutProps) {
     dismissReminderBanner,
     togglePersonalTaskStatus,
     pendingPersonalCount,
+    pushInitStatus,
+    pushInitReason,
+    pushBannerDismissed,
+    enablePushFromBanner,
+    dismissPushBanner,
   } = usePlanner();
   const location = useLocation();
   const navigate = useNavigate();
@@ -266,6 +271,48 @@ export function Layout({ children }: LayoutProps) {
           </button>
         </div>
       )}
+
+      {/* Non-intrusive Auto Push Notification Setup Banner (only when permission needed or blocked) */}
+      {!pushBannerDismissed &&
+        (pushInitStatus === 'needs_permission' || pushInitStatus === 'denied') && (
+          <div className="mx-3 sm:mx-5 mt-2 rounded-2xl bg-gradient-to-r from-[#EAF5FF] to-[#FFF2F7] border border-sky-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 text-slate-700">
+              <Bell className="w-4 h-4 text-[#2478CC] shrink-0" />
+              <span>
+                {pushInitStatus === 'needs_permission'
+                  ? 'Enable browser push notifications so Doraemon can remind you even when MissPravs is closed.'
+                  : pushInitReason ||
+                    'Browser notifications are currently blocked. Allow them in your browser site settings to receive background reminders.'}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {pushInitStatus === 'needs_permission' ? (
+                <button
+                  type="button"
+                  onClick={() => void enablePushFromBanner()}
+                  className="px-3 py-1 rounded-xl bg-[#3B9AE1] hover:bg-[#2478CC] text-white font-bold"
+                >
+                  Enable Notifications
+                </button>
+              ) : (
+                <Link
+                  to="/settings"
+                  className="px-3 py-1 rounded-xl bg-white border border-sky-200 text-sky-700 font-bold hover:bg-sky-50"
+                >
+                  Notification Guide
+                </Link>
+              )}
+              <button
+                type="button"
+                onClick={dismissPushBanner}
+                aria-label="Dismiss notification banner"
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
 
       {/* In-Page Doraemon Reminder Toasts */}
       {inPageReminders.length > 0 && (

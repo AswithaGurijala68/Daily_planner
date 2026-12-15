@@ -140,7 +140,15 @@ export function PersonalTasksPage() {
   const handleSaveTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) {
-      setFormError('Task title is required.');
+      setFormError('Please enter a task title.');
+      return;
+    }
+    if (!dueDate) {
+      setFormError('Please choose a task date.');
+      return;
+    }
+    if (!reminderTime || !/^\d{2}:\d{2}$/.test(reminderTime)) {
+      setFormError('Please select a mandatory reminder time.');
       return;
     }
     setSubmitting(true);
@@ -437,7 +445,7 @@ export function PersonalTasksPage() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label htmlFor="pt-date" className="block text-xs font-bold text-slate-700 mb-1">
-                  Date
+                  Task Date <span className="text-rose-500">*</span>
                 </label>
                 <input
                   id="pt-date"
@@ -450,7 +458,7 @@ export function PersonalTasksPage() {
               </div>
               <div>
                 <label htmlFor="pt-time" className="block text-xs font-bold text-slate-700 mb-1">
-                  Reminder Time
+                  Reminder Time <span className="text-rose-500">*</span>
                 </label>
                 <input
                   id="pt-time"

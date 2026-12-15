@@ -58,6 +58,20 @@ export interface PersonalTask {
   updatedAt: string;
 }
 
+export interface MonthlyTask {
+  id: string;
+  year: number;
+  month: number; // 1..12
+  weekNumber: number; // 1..6
+  title: string;
+  description: string | null;
+  color: string;
+  status: 'pending' | 'completed';
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface CelebrationCharacterMeta {
   id: 'doraemon' | 'dorami' | 'nobita' | 'shizuka' | 'gian' | 'suneo';
   name: string;

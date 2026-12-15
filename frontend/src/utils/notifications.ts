@@ -108,6 +108,83 @@ export async function subscribeToWebPush(): Promise<{
   return { ok: true, endpoint: json.endpoint };
 }
 
+export type PushInitStatus =
+  | 'checking'
+  | 'subscribed'
+  | 'needs_permission'
+  | 'denied'
+  | 'unsupported'
+  | 'error';
+
+/**
+ * Automatically initializes Service Worker and refreshes/registers Web Push
+ * when browser permission is already granted, without showing intrusive prompts.
+ */
+export async function autoInitializeWebPush(): Promise<{
+  status: PushInitStatus;
+  reason?: string;
+}> {
+  if (!isPushSupported()) {
+    return { status: 'unsupported', reason: 'Web Push is not supported in this browser.' };
+  }
+
+  const registration = await registerServiceWorker();
+  if (!registration) {
+    return { status: 'error', reason: 'Service Worker could not be registered.' };
+  }
+
+  const perm = Notification.permission;
+  if (perm === 'denied') {
+    return {
+      status: 'denied',
+      reason: 'Notifications are blocked in your browser site settings.',
+    };
+  }
+
+  if (perm !== 'granted') {
+    return { status: 'needs_permission' };
+  }
+
+  try {
+    await navigator.serviceWorker.ready;
+    const { publicKey } = await apiRequest<{ publicKey: string }>('/notifications/vapid-public-key');
+    if (!publicKey) {
+      return { status: 'error', reason: 'Server VAPID public key is unavailable.' };
+    }
+
+    let subscription = await registration.pushManager.getSubscription();
+    if (!subscription) {
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(publicKey) as BufferSource,
+      });
+    }
+
+    const json = subscription.toJSON();
+    if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
+      return { status: 'error', reason: 'Incomplete browser push subscription.' };
+    }
+
+    await apiRequest('/notifications/push/subscribe', {
+      method: 'POST',
+      body: JSON.stringify({
+        endpoint: json.endpoint,
+        keys: {
+          p256dh: json.keys.p256dh,
+          auth: json.keys.auth,
+        },
+      }),
+    });
+
+    return { status: 'subscribed' };
+  } catch (err) {
+    return {
+      status: 'error',
+      reason: err instanceof Error ? err.message : 'Unable to sync push subscription.',
+    };
+  }
+}
+
 export async function unsubscribeFromWebPush(): Promise<void> {
   if (!('serviceWorker' in navigator)) {
     await apiRequest('/notifications/push/unsubscribe', { method: 'POST', body: '{}' });

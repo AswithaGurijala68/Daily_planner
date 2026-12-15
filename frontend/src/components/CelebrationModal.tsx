@@ -1,87 +1,98 @@
 import confetti from 'canvas-confetti';
-import { Sparkles, X } from 'lucide-react';
-import { useEffect, useId, useRef } from 'react';
+import { Heart, Sparkles, X } from 'lucide-react';
+import { useEffect } from 'react';
 import { usePlanner } from '../context/PlannerContext';
 import { MissPravsAvatar, PocketBellIcon } from './DoraemonDecor';
 
+/**
+ * Special full-day celebration shown for ~5 seconds when every scheduled
+ * task for today has been completed. Non-blocking so user can keep working.
+ */
 export function CelebrationModal() {
   const { celebration, closeCelebration } = usePlanner();
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
 
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (celebration?.open && !dialog.open) {
-      dialog.showModal();
-      try {
-        confetti({
-          particleCount: 90,
-          spread: 75,
-          origin: { y: 0.6 },
-          colors: ['#56B4F9', '#FF8FB8', '#FFD95A', '#86EFAC', '#C4B5FD'],
-        });
-      } catch {
-        // ignore confetti canvas issues
-      }
-    } else if (!celebration?.open && dialog.open) {
-      dialog.close();
-    }
-  }, [celebration]);
+    if (!celebration?.open) return;
 
-  if (!celebration) return null;
+    try {
+      confetti({
+        particleCount: 95,
+        spread: 85,
+        origin: { x: 0.25, y: 0.65 },
+        colors: ['#56B4F9', '#FF8FB8', '#FFD95A', '#86EFAC', '#C4B5FD'],
+      });
+      confetti({
+        particleCount: 95,
+        spread: 85,
+        origin: { x: 0.75, y: 0.65 },
+        colors: ['#56B4F9', '#FF8FB8', '#FFD95A', '#86EFAC', '#C4B5FD'],
+      });
+    } catch {
+      // ignore confetti canvas issues
+    }
+
+    const timer = window.setTimeout(() => {
+      closeCelebration();
+    }, 5200);
+
+    return () => window.clearTimeout(timer);
+  }, [celebration, closeCelebration]);
+
+  if (!celebration?.open) return null;
 
   return (
-    <dialog
-      ref={dialogRef}
-      aria-labelledby={titleId}
-      {...({ closedby: 'any' } as Record<string, string>)}
-      onClose={closeCelebration}
-      className="w-full max-w-md rounded-3xl"
+    <div
+      role="status"
+      aria-live="polite"
+      className="fixed bottom-16 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 pointer-events-none w-[calc(100vw-2rem)] max-w-lg"
     >
-      <div className="relative bg-gradient-to-b from-[#EAF5FF] via-white to-[#FFF2F7] rounded-3xl shadow-2xl border-2 border-sky-200 p-7 text-center overflow-hidden">
+      <div className="pointer-events-auto relative bg-gradient-to-br from-[#EAF5FF] via-white to-[#FFF0F6] rounded-3xl shadow-2xl border-2 border-pink-200 p-6 text-center overflow-hidden">
         <button
           type="button"
           onClick={closeCelebration}
-          aria-label="Close celebration"
-          className="absolute top-4 right-4 p-2 rounded-full text-slate-400 hover:text-slate-600 hover:bg-white/80 transition-colors"
+          aria-label="Close daily celebration"
+          className="absolute top-3.5 right-3.5 p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-white/80 transition-colors"
         >
           <X className="w-4 h-4" />
         </button>
 
-        <div className="mx-auto w-24 h-24 rounded-full bg-white shadow-md border-2 border-sky-200 flex items-center justify-center animate-character-dance overflow-hidden">
-          <MissPravsAvatar character="doraemon" className="w-24 h-24" />
+        {/* Full Doraemon Crew Cheering Together */}
+        <div className="flex items-center justify-center gap-2 pt-1">
+          <div className="animate-character-dance">
+            <MissPravsAvatar character="nobita" className="w-12 h-12 sm:w-14 sm:h-14" />
+          </div>
+          <div className="animate-character-dance">
+            <MissPravsAvatar character="doraemon" className="w-16 h-16 sm:w-20 sm:h-20 border-sky-300 shadow-md" />
+          </div>
+          <div className="animate-character-dance">
+            <MissPravsAvatar character="dorami" className="w-14 h-14 sm:w-16 sm:h-16 border-amber-300 shadow-sm" />
+          </div>
+          <div className="animate-character-dance">
+            <MissPravsAvatar character="shizuka" className="w-12 h-12 sm:w-14 sm:h-14 border-pink-300" />
+          </div>
         </div>
 
-        <div className="mt-4 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-bold">
+        <div className="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-extrabold shadow-2xs">
           <PocketBellIcon className="w-4 h-4" />
-          <span>100% Daily Goal Achieved</span>
+          <span>100% Daily Plan Complete!</span>
+          <Heart className="w-3.5 h-3.5 fill-pink-500 text-pink-500" aria-hidden="true" />
         </div>
 
-        <h1 id={titleId} className="mt-3 text-2xl font-extrabold text-slate-800">
-          Amazing work today!
-        </h1>
+        <h2 className="mt-2.5 text-xl sm:text-2xl font-extrabold text-slate-800">
+          Every Single Task Finished Today!
+        </h2>
 
-        <p className="mt-2 text-sm text-slate-600">
+        <p className="mt-1 text-xs sm:text-sm text-slate-600">
           You completed all <strong className="text-sky-600">{celebration.completedCount}</strong>{' '}
-          planned {celebration.completedCount === 1 ? 'session' : 'sessions'} for{' '}
-          <span className="font-semibold">{celebration.date}</span>.
+          scheduled {celebration.completedCount === 1 ? 'task' : 'tasks'} for{' '}
+          <span className="font-semibold">{celebration.date}</span>!
         </p>
 
-        <blockquote className="mt-5 p-4 rounded-2xl bg-white/90 border border-pink-100 shadow-sm text-slate-700 font-medium text-sm leading-relaxed">
+        <blockquote className="mt-3.5 p-3 rounded-2xl bg-white/90 border border-pink-100 shadow-2xs text-slate-700 font-semibold text-xs sm:text-sm leading-relaxed">
           <Sparkles className="w-4 h-4 text-pink-400 inline mr-1.5 -mt-0.5" />
           "{celebration.quote}"
         </blockquote>
-
-        <button
-          type="button"
-          autoFocus
-          onClick={closeCelebration}
-          className="mt-6 w-full py-3 px-5 rounded-2xl bg-[#56B4F9] hover:bg-[#2478CC] text-white font-bold text-sm shadow-md shadow-sky-200 transition-all"
-        >
-          Keep Shining Tomorrow!
-        </button>
       </div>
-    </dialog>
+    </div>
   );
 }

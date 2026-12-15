@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { pool } from '../config/db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { HttpError } from '../middleware/errorHandler.js';
+import { getNextCelebrationForUser } from '../services/celebrationService.js';
 import { formatTimeHHMM, normalizeTimeHHMMSS } from '../utils/dateUtils.js';
 import {
   personalTaskCreateSchema,
@@ -155,22 +156,32 @@ router.patch('/:id/status', async (req, res, next) => {
     const taskId = req.params.id;
     const { status } = personalTaskStatusSchema.parse(req.body);
 
-    const [result] = await pool.query(
+    const [prevRows] = await pool.query<PersonalTaskRow[]>(
+      'SELECT status FROM personal_tasks WHERE id = ? AND user_id = ?',
+      [taskId, userId],
+    );
+    if (prevRows.length === 0) {
+      throw new HttpError(404, 'Personal task not found');
+    }
+    const wasCompleted = prevRows[0].status === 'completed';
+
+    await pool.query(
       `UPDATE personal_tasks
        SET status = ?,
            completed_at = IF(? = 'completed', UTC_TIMESTAMP(), NULL)
        WHERE id = ? AND user_id = ?`,
       [status, status, taskId, userId],
     );
-    if ((result as { affectedRows: number }).affectedRows === 0) {
-      throw new HttpError(404, 'Personal task not found');
-    }
 
     const [rows] = await pool.query<PersonalTaskRow[]>(
       'SELECT * FROM personal_tasks WHERE id = ? AND user_id = ?',
       [taskId, userId],
     );
-    res.json({ task: toDto(rows[0]) });
+
+    const celebration =
+      status === 'completed' && !wasCompleted ? await getNextCelebrationForUser(userId) : null;
+
+    res.json({ task: toDto(rows[0]), celebration });
   } catch (err) {
     next(err);
   }

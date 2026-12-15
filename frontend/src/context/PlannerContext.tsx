@@ -15,6 +15,7 @@ import type {
   DailyProgress,
   EvaluatedPersonalReminder,
   EvaluatedReminder,
+  MonthlyTask,
   NotificationPreferences,
   PersonalTask,
   SaveStatus,
@@ -29,9 +30,11 @@ import {
   timeToMinutes,
 } from '../utils/date';
 import {
+  autoInitializeWebPush,
   isNotificationSupported,
-  registerServiceWorker,
   showBrowserNotification,
+  subscribeToWebPush,
+  type PushInitStatus,
 } from '../utils/notifications';
 import { pickNonRepeatingQuote } from '../utils/quotes';
 import { playBellChime } from '../utils/sound';
@@ -65,6 +68,15 @@ export interface PersonalTaskPayload {
   reminderEnabled?: boolean;
 }
 
+export interface MonthlyTaskPayload {
+  year: number;
+  month: number;
+  weekNumber: number;
+  title: string;
+  description?: string | null;
+  color: string;
+}
+
 export interface InPageReminderBanner {
   id: string;
   title: string;
@@ -81,16 +93,24 @@ export interface CelebrationData {
   date: string;
 }
 
+const PUSH_BANNER_DISMISSED_KEY = 'misspravs_push_banner_dismissed';
+
 interface PlannerContextValue {
   categories: Category[];
   tasks: TaskOccurrence[];
   todayTasks: TaskOccurrence[];
   personalTasks: PersonalTask[];
-  pendingScheduledCount: number;
+  monthlyTasks: MonthlyTask[];
+  missedScheduledCount: number;
   pendingPersonalCount: number;
   dailyProgress: DailyProgress | null;
   weeklyProgress: WeeklyProgress | null;
   notificationPrefs: NotificationPreferences | null;
+  pushInitStatus: PushInitStatus;
+  pushInitReason: string | null;
+  pushBannerDismissed: boolean;
+  enablePushFromBanner: () => Promise<void>;
+  dismissPushBanner: () => void;
   saveStatus: SaveStatus;
   saveError: string | null;
   clearSaveError: () => void;
@@ -106,6 +126,7 @@ interface PlannerContextValue {
   dismissTaskCelebration: () => void;
   loadRange: (startDate: string, endDate: string) => Promise<void>;
   loadPersonalTasks: () => Promise<void>;
+  loadMonthlyTasks: (year?: number) => Promise<void>;
   refreshAll: () => Promise<void>;
   createTask: (payload: TaskPayload) => Promise<TaskOccurrence | undefined>;
   updateTask: (taskId: string, payload: Partial<TaskPayload>) => Promise<TaskOccurrence | undefined>;
@@ -113,12 +134,25 @@ interface PlannerContextValue {
   duplicateTask: (taskId: string, occurrenceDate?: string) => Promise<TaskOccurrence | undefined>;
   toggleCompletion: (task: TaskOccurrence, completed: boolean) => Promise<void>;
   createPersonalTask: (payload: PersonalTaskPayload) => Promise<PersonalTask>;
-  updatePersonalTask: (id: string, payload: Partial<PersonalTaskPayload> & { status?: 'pending' | 'completed' }) => Promise<PersonalTask>;
+  updatePersonalTask: (
+    id: string,
+    payload: Partial<PersonalTaskPayload> & { status?: 'pending' | 'completed' },
+  ) => Promise<PersonalTask>;
   togglePersonalTaskStatus: (id: string, status: 'pending' | 'completed') => Promise<void>;
   remindPersonalTaskAgain: (id: string, dueDate: string, reminderTime: string) => Promise<void>;
   deletePersonalTask: (id: string) => Promise<void>;
+  createMonthlyTask: (payload: MonthlyTaskPayload) => Promise<MonthlyTask>;
+  updateMonthlyTask: (
+    id: string,
+    payload: Partial<MonthlyTaskPayload> & { status?: 'pending' | 'completed' },
+  ) => Promise<MonthlyTask>;
+  toggleMonthlyTaskStatus: (id: string, status: 'pending' | 'completed') => Promise<void>;
+  deleteMonthlyTask: (id: string) => Promise<void>;
   createCategory: (payload: { name: string; color: string; kind: 'work' | 'lunch' | 'break' }) => Promise<void>;
-  updateCategory: (id: string, payload: { name?: string; color?: string; kind?: 'work' | 'lunch' | 'break' }) => Promise<void>;
+  updateCategory: (
+    id: string,
+    payload: { name?: string; color?: string; kind?: 'work' | 'lunch' | 'break' },
+  ) => Promise<void>;
   deleteCategory: (id: string) => Promise<void>;
   updateNotificationPrefs: (payload: Partial<NotificationPreferences>) => Promise<void>;
   triggerInAppNotificationPreview: (title: string, body: string) => void;
@@ -132,9 +166,19 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   const [tasksByRange, setTasksByRange] = useState<TaskOccurrence[]>([]);
   const [todayTasks, setTodayTasks] = useState<TaskOccurrence[]>([]);
   const [personalTasks, setPersonalTasks] = useState<PersonalTask[]>([]);
+  const [monthlyTasks, setMonthlyTasks] = useState<MonthlyTask[]>([]);
   const [dailyProgress, setDailyProgress] = useState<DailyProgress | null>(null);
   const [weeklyProgress, setWeeklyProgress] = useState<WeeklyProgress | null>(null);
   const [notificationPrefs, setNotificationPrefs] = useState<NotificationPreferences | null>(null);
+  const [pushInitStatus, setPushInitStatus] = useState<PushInitStatus>('checking');
+  const [pushInitReason, setPushInitReason] = useState<string | null>(null);
+  const [pushBannerDismissed, setPushBannerDismissed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(PUSH_BANNER_DISMISSED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
   const [recentQuotes, setRecentQuotes] = useState<number[]>([]);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -144,6 +188,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   const [taskCelebration, setTaskCelebration] = useState<TaskCelebrationPayload | null>(null);
 
   const activeRangeRef = useRef<{ startDate: string; endDate: string } | null>(null);
+  const activeMonthlyYearRef = useRef<number | undefined>(undefined);
   const firedReminderKeysRef = useRef<Set<string>>(new Set());
   const undoTimerRef = useRef<number | null>(null);
   const taskCelebrationTimerRef = useRef<number | null>(null);
@@ -158,12 +203,6 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     }, 1000);
     return () => window.clearInterval(timer);
   }, [effectiveTimezone]);
-
-  useEffect(() => {
-    if (user) {
-      void registerServiceWorker();
-    }
-  }, [user]);
 
   const markSaving = useCallback(() => {
     setSaveStatus('saving');
@@ -203,6 +242,13 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     setPersonalTasks(res.tasks);
   }, []);
 
+  const loadMonthlyTasks = useCallback(async (year?: number) => {
+    activeMonthlyYearRef.current = year;
+    const qs = year !== undefined ? `?year=${year}` : '';
+    const res = await apiRequest<{ tasks: MonthlyTask[] }>(`/monthly-tasks${qs}`);
+    setMonthlyTasks(res.tasks);
+  }, []);
+
   const loadProgressAndToday = useCallback(async (tz?: string) => {
     const now = getZonedNow(tz);
     const weekStart = getSundayOfWeek(now.date);
@@ -238,6 +284,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       loadCategories(),
       loadPreferences(),
       loadPersonalTasks(),
+      loadMonthlyTasks(activeMonthlyYearRef.current),
       loadProgressAndToday(effectiveTimezone),
       activeRangeRef.current
         ? loadRange(activeRangeRef.current.startDate, activeRangeRef.current.endDate)
@@ -248,10 +295,57 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     loadCategories,
     loadPreferences,
     loadPersonalTasks,
+    loadMonthlyTasks,
     loadProgressAndToday,
     effectiveTimezone,
     loadRange,
   ]);
+
+  // Automatically initialize Service Worker & refresh Web Push subscription on login
+  useEffect(() => {
+    if (!user) {
+      setPushInitStatus('checking');
+      setPushInitReason(null);
+      return;
+    }
+
+    let cancelled = false;
+    void autoInitializeWebPush().then((res) => {
+      if (cancelled) return;
+      setPushInitStatus(res.status);
+      setPushInitReason(res.reason || null);
+      if (res.status === 'subscribed') {
+        void loadPreferences();
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, loadPreferences]);
+
+  const enablePushFromBanner = useCallback(async () => {
+    const res = await subscribeToWebPush();
+    if (res.ok) {
+      setPushInitStatus('subscribed');
+      setPushInitReason(null);
+      await loadPreferences();
+    } else {
+      setPushInitStatus(
+        Notification.permission === 'denied' ? 'denied' : 'error',
+      );
+      setPushInitReason(res.reason || 'Push permission was not granted.');
+    }
+  }, [loadPreferences]);
+
+  const dismissPushBanner = useCallback(() => {
+    setPushBannerDismissed(true);
+    try {
+      localStorage.setItem(PUSH_BANNER_DISMISSED_KEY, '1');
+    } catch {
+      // ignore storage failure
+    }
+  }, []);
 
   useEffect(() => {
     if (!user) {
@@ -259,6 +353,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       setTasksByRange([]);
       setTodayTasks([]);
       setPersonalTasks([]);
+      setMonthlyTasks([]);
       setDailyProgress(null);
       setWeeklyProgress(null);
       setNotificationPrefs(null);
@@ -319,17 +414,21 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const maybeTriggerDailyCelebration = useCallback(
-    async (daily: DailyProgress) => {
-      if (!daily.shouldCelebrateNow) return;
-      if (notificationPrefs && !notificationPrefs.dailyCelebrationEnabled) return;
+    async (daily: DailyProgress): Promise<boolean> => {
+      if (!daily.shouldCelebrateNow) return false;
+      if (notificationPrefs && !notificationPrefs.dailyCelebrationEnabled) return false;
 
       const { quote, index } = pickNonRepeatingQuote(recentQuotes);
+      setTaskCelebration(null);
       setCelebration({
         open: true,
         quote,
         completedCount: daily.completedApplicable,
         date: daily.date,
       });
+      if (notificationPrefs?.soundEnabled) {
+        playBellChime('celebration');
+      }
       try {
         await apiRequest('/progress/celebrate', {
           method: 'POST',
@@ -338,6 +437,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       } catch {
         // non-blocking
       }
+      return true;
     },
     [notificationPrefs, recentQuotes],
   );
@@ -457,10 +557,6 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
           undoTimerRef.current = window.setTimeout(() => {
             setUndoInfo(null);
           }, 6000);
-
-          if (res.celebration) {
-            showFiveSecondCharacterCelebration(res.celebration, task.title);
-          }
         }
 
         await Promise.all([
@@ -470,8 +566,14 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
             : Promise.resolve(),
         ]);
         markSaved();
-        if (completed && res.dailyProgress) {
-          await maybeTriggerDailyCelebration(res.dailyProgress);
+
+        if (completed) {
+          const triggeredDaily = res.dailyProgress
+            ? await maybeTriggerDailyCelebration(res.dailyProgress)
+            : false;
+          if (!triggeredDaily && res.celebration) {
+            showFiveSecondCharacterCelebration(res.celebration, task.title);
+          }
         }
       } catch (err) {
         markError(err);
@@ -546,18 +648,24 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     async (id: string, status: 'pending' | 'completed') => {
       markSaving();
       try {
-        await apiRequest(`/personal-tasks/${id}/status`, {
+        const res = await apiRequest<{
+          task: PersonalTask;
+          celebration?: { character: CelebrationCharacterMeta; message: string } | null;
+        }>(`/personal-tasks/${id}/status`, {
           method: 'PATCH',
           body: JSON.stringify({ status }),
         });
         await loadPersonalTasks();
         markSaved();
+        if (status === 'completed' && res.celebration) {
+          showFiveSecondCharacterCelebration(res.celebration, res.task.title);
+        }
       } catch (err) {
         markError(err);
         throw err;
       }
     },
-    [markSaving, markSaved, markError, loadPersonalTasks],
+    [markSaving, markSaved, markError, loadPersonalTasks, showFiveSecondCharacterCelebration],
   );
 
   const remindPersonalTaskAgain = useCallback(
@@ -568,7 +676,6 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
           method: 'POST',
           body: JSON.stringify({ dueDate, reminderTime }),
         });
-        // Allow re-firing in-page reminder for the new signature
         firedReminderKeysRef.current.forEach((k) => {
           if (k.startsWith(`personal__${id}`)) {
             firedReminderKeysRef.current.delete(k);
@@ -597,6 +704,87 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       }
     },
     [markSaving, markSaved, markError, loadPersonalTasks],
+  );
+
+  // Independent Monthly Planner CRUD
+  const createMonthlyTask = useCallback(
+    async (payload: MonthlyTaskPayload) => {
+      markSaving();
+      try {
+        const res = await apiRequest<{ task: MonthlyTask }>('/monthly-tasks', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        await loadMonthlyTasks(activeMonthlyYearRef.current ?? payload.year);
+        markSaved();
+        return res.task;
+      } catch (err) {
+        markError(err);
+        throw err;
+      }
+    },
+    [markSaving, markSaved, markError, loadMonthlyTasks],
+  );
+
+  const updateMonthlyTask = useCallback(
+    async (
+      id: string,
+      payload: Partial<MonthlyTaskPayload> & { status?: 'pending' | 'completed' },
+    ) => {
+      markSaving();
+      try {
+        const res = await apiRequest<{ task: MonthlyTask }>(`/monthly-tasks/${id}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+        await loadMonthlyTasks(activeMonthlyYearRef.current);
+        markSaved();
+        return res.task;
+      } catch (err) {
+        markError(err);
+        throw err;
+      }
+    },
+    [markSaving, markSaved, markError, loadMonthlyTasks],
+  );
+
+  const toggleMonthlyTaskStatus = useCallback(
+    async (id: string, status: 'pending' | 'completed') => {
+      markSaving();
+      try {
+        const res = await apiRequest<{
+          task: MonthlyTask;
+          celebration?: { character: CelebrationCharacterMeta; message: string } | null;
+        }>(`/monthly-tasks/${id}/status`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status }),
+        });
+        await loadMonthlyTasks(activeMonthlyYearRef.current);
+        markSaved();
+        if (status === 'completed' && res.celebration) {
+          showFiveSecondCharacterCelebration(res.celebration, res.task.title);
+        }
+      } catch (err) {
+        markError(err);
+        throw err;
+      }
+    },
+    [markSaving, markSaved, markError, loadMonthlyTasks, showFiveSecondCharacterCelebration],
+  );
+
+  const deleteMonthlyTask = useCallback(
+    async (id: string) => {
+      markSaving();
+      try {
+        await apiRequest(`/monthly-tasks/${id}`, { method: 'DELETE' });
+        await loadMonthlyTasks(activeMonthlyYearRef.current);
+        markSaved();
+      } catch (err) {
+        markError(err);
+        throw err;
+      }
+    },
+    [markSaving, markSaved, markError, loadMonthlyTasks],
   );
 
   const createCategory = useCallback(
@@ -699,7 +887,6 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     setInPageReminders((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
-  // Poll backend /api/notifications/due every 20 seconds when tab is open
   useEffect(() => {
     if (!user) return;
 
@@ -843,10 +1030,19 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     }
   }, [liveNow.totalMinutes, todayTasks, user, loadProgressAndToday, effectiveTimezone]);
 
-  const pendingScheduledCount = useMemo(
-    () => tasksByRange.filter((t) => !t.completed).length,
-    [tasksByRange],
+  const missedScheduledCount = useMemo(
+    () =>
+      tasksByRange.filter((t) => {
+        if (t.completed) return false;
+        if (t.occurrenceDate < liveNow.date) return true;
+        if (t.occurrenceDate === liveNow.date && timeToMinutes(t.endTime) <= liveNow.totalMinutes) {
+          return true;
+        }
+        return false;
+      }).length,
+    [tasksByRange, liveNow.date, liveNow.totalMinutes],
   );
+
   const pendingPersonalCount = useMemo(
     () => personalTasks.filter((t) => t.status === 'pending').length,
     [personalTasks],
@@ -859,11 +1055,17 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
         tasks: tasksByRange,
         todayTasks,
         personalTasks,
-        pendingScheduledCount,
+        monthlyTasks,
+        missedScheduledCount,
         pendingPersonalCount,
         dailyProgress,
         weeklyProgress,
         notificationPrefs,
+        pushInitStatus,
+        pushInitReason,
+        pushBannerDismissed,
+        enablePushFromBanner,
+        dismissPushBanner,
         saveStatus,
         saveError,
         clearSaveError,
@@ -879,6 +1081,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
         dismissTaskCelebration,
         loadRange,
         loadPersonalTasks,
+        loadMonthlyTasks,
         refreshAll,
         createTask,
         updateTask,
@@ -890,6 +1093,10 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
         togglePersonalTaskStatus,
         remindPersonalTaskAgain,
         deletePersonalTask,
+        createMonthlyTask,
+        updateMonthlyTask,
+        toggleMonthlyTaskStatus,
+        deleteMonthlyTask,
         createCategory,
         updateCategory,
         deleteCategory,

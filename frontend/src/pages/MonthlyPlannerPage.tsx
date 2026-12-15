@@ -2,21 +2,17 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  ExternalLink,
+  Pencil,
   Plus,
   Trash2,
   X,
 } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { AnywhereDoorIcon, TimeMachineIcon } from '../components/DoraemonDecor';
-import type { TaskModalInitialState } from '../components/TaskModal';
+import { TimeMachineIcon } from '../components/DoraemonDecor';
 import { usePlanner } from '../context/PlannerContext';
-import type { TaskOccurrence } from '../types';
+import type { MonthlyTask } from '../types';
 import {
-  formatReadableDate,
-  formatTime12h,
   getCalendarWeeksForMonthInYear,
   MONTH_NAMES,
   parsePlainDate,
@@ -24,42 +20,73 @@ import {
 } from '../utils/date';
 
 interface ExpandedWeekCell {
-  monthIndex: number; // 1..12
+  monthNumber: number; // 1..12
   monthName: string;
   week: MonthCalendarWeek;
 }
 
-export function MonthlyPlannerPage({
-  onOpenTaskModal,
-}: {
-  onOpenTaskModal: (initial: TaskModalInitialState) => void;
-}) {
-  const { tasks, liveNow, loadRange, toggleCompletion, deleteTask } = usePlanner();
-  const navigate = useNavigate();
+const MONTHLY_COLORS = [
+  '#93C5FD',
+  '#7DD3FC',
+  '#F9A8D4',
+  '#FDE68A',
+  '#86EFAC',
+  '#C4B5FD',
+  '#FDA4AF',
+  '#FED7AA',
+];
+
+export function MonthlyPlannerPage() {
+  const {
+    monthlyTasks,
+    liveNow,
+    loadMonthlyTasks,
+    createMonthlyTask,
+    updateMonthlyTask,
+    toggleMonthlyTaskStatus,
+    deleteMonthlyTask,
+  } = usePlanner();
 
   const initialYear = parsePlainDate(liveNow.date).year;
   const [year, setYear] = useState<number>(initialYear);
   const [expandedCell, setExpandedCell] = useState<ExpandedWeekCell | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<TaskOccurrence | null>(null);
+
+  // Add / Edit independent Monthly Task form state
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<MonthlyTask | null>(null);
+  const [formMonth, setFormMonth] = useState<number>(1);
+  const [formWeek, setFormWeek] = useState<number>(1);
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [color, setColor] = useState('#93C5FD');
+  const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const [deleteTarget, setDeleteTarget] = useState<MonthlyTask | null>(null);
 
   const weekDialogRef = useRef<HTMLDialogElement>(null);
+  const formDialogRef = useRef<HTMLDialogElement>(null);
   const weekDialogTitleId = useId();
+  const formDialogTitleId = useId();
 
   useEffect(() => {
-    void loadRange(`${year}-01-01`, `${year}-12-31`);
-  }, [year, loadRange]);
+    void loadMonthlyTasks(year);
+  }, [year, loadMonthlyTasks]);
 
   useEffect(() => {
     const dialog = weekDialogRef.current;
     if (!dialog) return;
-    if (expandedCell && !dialog.open) {
-      dialog.showModal();
-    } else if (!expandedCell && dialog.open) {
-      dialog.close();
-    }
+    if (expandedCell && !dialog.open) dialog.showModal();
+    else if (!expandedCell && dialog.open) dialog.close();
   }, [expandedCell]);
 
-  // Compute calendar weeks for all 12 months of `year`
+  useEffect(() => {
+    const dialog = formDialogRef.current;
+    if (!dialog) return;
+    if (formOpen && !dialog.open) dialog.showModal();
+    else if (!formOpen && dialog.open) dialog.close();
+  }, [formOpen]);
+
   const monthsWeeks = useMemo(() => {
     return Array.from({ length: 12 }, (_, i) => ({
       monthNumber: i + 1,
@@ -68,21 +95,22 @@ export function MonthlyPlannerPage({
     }));
   }, [year]);
 
-  // Dynamically determine max number of weeks (4, 5, or 6) across all 12 months in this year
   const maxWeeksInYear = useMemo(() => {
     return Math.max(4, ...monthsWeeks.map((m) => m.weeks.length));
   }, [monthsWeeks]);
 
-  // Index tasks by date YYYY-MM-DD for O(1) lookup across 12 x 5/6 cells
-  const tasksByDate = useMemo(() => {
-    const map = new Map<string, TaskOccurrence[]>();
-    for (const t of tasks) {
-      const arr = map.get(t.occurrenceDate) || [];
-      arr.push(t);
-      map.set(t.occurrenceDate, arr);
+  // Index independent monthly tasks by `${month}-${weekNumber}`
+  const tasksByMonthWeek = useMemo(() => {
+    const map = new Map<string, MonthlyTask[]>();
+    for (const item of monthlyTasks) {
+      if (item.year !== year) continue;
+      const key = `${item.month}-${item.weekNumber}`;
+      const arr = map.get(key) || [];
+      arr.push(item);
+      map.set(key, arr);
     }
     return map;
-  }, [tasks]);
+  }, [monthlyTasks, year]);
 
   const yearOptions = useMemo(() => {
     const arr: number[] = [];
@@ -92,16 +120,67 @@ export function MonthlyPlannerPage({
     return arr;
   }, [initialYear]);
 
-  const getTasksForWeekCell = (week: MonthCalendarWeek): TaskOccurrence[] => {
-    const items: TaskOccurrence[] = [];
-    for (const d of week.datesInMonth) {
-      const list = tasksByDate.get(d);
-      if (list) items.push(...list);
-    }
-    return items;
+  const openCreateForCell = (monthNumber: number, weekNumber: number) => {
+    setEditingItem(null);
+    setFormMonth(monthNumber);
+    setFormWeek(weekNumber);
+    setTitle('');
+    setDescription('');
+    setColor('#93C5FD');
+    setFormError(null);
+    setFormOpen(true);
   };
 
-  const expandedWeekTasks = expandedCell ? getTasksForWeekCell(expandedCell.week) : [];
+  const openEditForItem = (item: MonthlyTask) => {
+    setEditingItem(item);
+    setFormMonth(item.month);
+    setFormWeek(item.weekNumber);
+    setTitle(item.title);
+    setDescription(item.description || '');
+    setColor(item.color);
+    setFormError(null);
+    setFormOpen(true);
+  };
+
+  const handleSaveMonthlyItem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) {
+      setFormError('Please enter a monthly task title.');
+      return;
+    }
+    setSubmitting(true);
+    setFormError(null);
+    try {
+      if (editingItem) {
+        await updateMonthlyTask(editingItem.id, {
+          year,
+          month: formMonth,
+          weekNumber: formWeek,
+          title: title.trim(),
+          description: description.trim() || null,
+          color,
+        });
+      } else {
+        await createMonthlyTask({
+          year,
+          month: formMonth,
+          weekNumber: formWeek,
+          title: title.trim(),
+          description: description.trim() || null,
+          color,
+        });
+      }
+      setFormOpen(false);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to save monthly task.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const expandedWeekTasks = expandedCell
+    ? tasksByMonthWeek.get(`${expandedCell.monthNumber}-${expandedCell.week.weekNumber}`) || []
+    : [];
 
   return (
     <div className="flex-1 flex flex-col gap-3 min-h-0">
@@ -116,7 +195,7 @@ export function MonthlyPlannerPage({
               Monthly Yearly Overview — {year}
             </h1>
             <p className="text-[11px] text-slate-500">
-              All 12 months (Week 1–{maxWeeksInYear}) • Click any cell to manage tasks or jump to its Weekly Timetable
+              Independent monthly goals &amp; lists across all 12 months (Week 1–{maxWeeksInYear}) • Saved separately in MySQL
             </p>
           </div>
         </div>
@@ -155,18 +234,11 @@ export function MonthlyPlannerPage({
 
           <button
             type="button"
-            onClick={() =>
-              onOpenTaskModal({
-                mode: 'create',
-                startDate: liveNow.date,
-                startTime: '09:00',
-                endTime: '10:00',
-              })
-            }
+            onClick={() => openCreateForCell(parsePlainDate(liveNow.date).month, 1)}
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#3B9AE1] hover:bg-[#2478CC] text-white text-xs font-bold shadow-xs"
           >
             <Plus className="w-3.5 h-3.5" />
-            Add Task
+            Add Monthly Item
           </button>
         </div>
       </div>
@@ -176,7 +248,7 @@ export function MonthlyPlannerPage({
         <div className="flex-1 overflow-auto planner-scroll">
           <table className="w-full border-collapse min-w-[1440px] text-left">
             <caption className="visually-hidden">
-              {year} Yearly Monthly Overview across January to December and Weeks 1 to {maxWeeksInYear}
+              {year} Independent Monthly Yearly Overview across January to December and Weeks 1 to {maxWeeksInYear}
             </caption>
             <thead className="sticky top-0 z-20 bg-gradient-to-r from-[#EAF5FF] via-[#F7FBFF] to-[#FFF2F7] border-b border-sky-200">
               <tr>
@@ -226,7 +298,8 @@ export function MonthlyPlannerPage({
                         );
                       }
 
-                      const cellTasks = getTasksForWeekCell(week);
+                      const cellTasks =
+                        tasksByMonthWeek.get(`${m.monthNumber}-${week.weekNumber}`) || [];
                       const isCurrentWeek =
                         liveNow.date >= week.startDate && liveNow.date <= week.endDate;
 
@@ -243,7 +316,7 @@ export function MonthlyPlannerPage({
                                 type="button"
                                 onClick={() =>
                                   setExpandedCell({
-                                    monthIndex: m.monthNumber,
+                                    monthNumber: m.monthNumber,
                                     monthName: m.monthName,
                                     week,
                                   })
@@ -254,15 +327,8 @@ export function MonthlyPlannerPage({
                               </button>
                               <button
                                 type="button"
-                                aria-label={`Add task in ${m.monthName} Week ${week.weekNumber}`}
-                                onClick={() =>
-                                  onOpenTaskModal({
-                                    mode: 'create',
-                                    startDate: week.startDate,
-                                    startTime: '09:00',
-                                    endTime: '10:00',
-                                  })
-                                }
+                                aria-label={`Add item in ${m.monthName} Week ${week.weekNumber}`}
+                                onClick={() => openCreateForCell(m.monthNumber, week.weekNumber)}
                                 className="p-1 rounded-lg text-sky-600 hover:bg-sky-100 transition-colors"
                               >
                                 <Plus className="w-3.5 h-3.5" />
@@ -274,63 +340,71 @@ export function MonthlyPlannerPage({
                                 type="button"
                                 onClick={() =>
                                   setExpandedCell({
-                                    monthIndex: m.monthNumber,
+                                    monthNumber: m.monthNumber,
                                     monthName: m.monthName,
                                     week,
                                   })
                                 }
                                 className="flex-1 rounded-xl border border-dashed border-slate-200 hover:border-sky-300 text-[11px] text-slate-400 hover:text-sky-600 flex items-center justify-center p-2 transition-colors"
                               >
-                                No tasks • Open week
+                                No items • Manage week
                               </button>
                             ) : (
                               <ul className="space-y-1">
-                                {cellTasks.slice(0, 4).map((t) => (
-                                  <li
-                                    key={t.occurrenceId}
-                                    className="flex items-center gap-1.5 rounded-lg px-1.5 py-1 border border-slate-100 text-[11px] bg-white shadow-2xs"
-                                  >
-                                    <button
-                                      type="button"
-                                      aria-label={`Toggle ${t.title}`}
-                                      onClick={() => void toggleCompletion(t, !t.completed)}
-                                      className={`w-3.5 h-3.5 rounded flex items-center justify-center shrink-0 border ${
-                                        t.completed
-                                          ? 'bg-emerald-500 border-emerald-600 text-white'
-                                          : 'border-slate-300 bg-white'
-                                      }`}
+                                {cellTasks.slice(0, 4).map((item) => {
+                                  const completed = item.status === 'completed';
+                                  return (
+                                    <li
+                                      key={item.id}
+                                      className="flex items-center gap-1.5 rounded-lg px-1.5 py-1 border border-slate-100 text-[11px] bg-white shadow-2xs"
                                     >
-                                      {t.completed && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                                    </button>
-                                    <span
-                                      className="w-2 h-2 rounded-full shrink-0"
-                                      style={{ backgroundColor: t.color }}
-                                    />
-                                    <button
-                                      type="button"
-                                      onClick={() => onOpenTaskModal({ mode: 'edit', task: t })}
-                                      className={`truncate text-left flex-1 font-semibold ${
-                                        t.completed ? 'line-through text-slate-400' : 'text-slate-700'
-                                      }`}
-                                    >
-                                      {t.title}
-                                    </button>
-                                  </li>
-                                ))}
+                                      <button
+                                        type="button"
+                                        aria-label={`Toggle ${item.title}`}
+                                        onClick={() =>
+                                          void toggleMonthlyTaskStatus(
+                                            item.id,
+                                            completed ? 'pending' : 'completed',
+                                          )
+                                        }
+                                        className={`w-3.5 h-3.5 rounded flex items-center justify-center shrink-0 border ${
+                                          completed
+                                            ? 'bg-emerald-500 border-emerald-600 text-white'
+                                            : 'border-slate-300 bg-white'
+                                        }`}
+                                      >
+                                        {completed && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                                      </button>
+                                      <span
+                                        className="w-2 h-2 rounded-full shrink-0"
+                                        style={{ backgroundColor: item.color }}
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() => openEditForItem(item)}
+                                        className={`truncate text-left flex-1 font-semibold ${
+                                          completed ? 'line-through text-slate-400' : 'text-slate-700'
+                                        }`}
+                                      >
+                                        {item.title}
+                                      </button>
+                                    </li>
+                                  );
+                                })}
                                 {cellTasks.length > 4 && (
                                   <li>
                                     <button
                                       type="button"
                                       onClick={() =>
                                         setExpandedCell({
-                                          monthIndex: m.monthNumber,
+                                          monthNumber: m.monthNumber,
                                           monthName: m.monthName,
                                           week,
                                         })
                                       }
                                       className="w-full text-left px-1.5 py-0.5 text-[10px] font-bold text-pink-600 hover:underline"
                                     >
-                                      +{cellTasks.length - 4} more tasks...
+                                      +{cellTasks.length - 4} more items...
                                     </button>
                                   </li>
                                 )}
@@ -341,14 +415,14 @@ export function MonthlyPlannerPage({
                               type="button"
                               onClick={() =>
                                 setExpandedCell({
-                                  monthIndex: m.monthNumber,
+                                  monthNumber: m.monthNumber,
                                   monthName: m.monthName,
                                   week,
                                 })
                               }
                               className="mt-auto text-[10px] font-bold text-slate-400 hover:text-sky-600 text-left"
                             >
-                              {cellTasks.length} {cellTasks.length === 1 ? 'task' : 'tasks'} • Expand
+                              {cellTasks.length} {cellTasks.length === 1 ? 'item' : 'items'} • Manage
                             </button>
                           </div>
                         </td>
@@ -362,13 +436,13 @@ export function MonthlyPlannerPage({
         </div>
       </div>
 
-      {/* Expanded Week Detail Native Dialog */}
+      {/* Expanded Week Monthly List Modal */}
       <dialog
         ref={weekDialogRef}
         aria-labelledby={weekDialogTitleId}
         {...({ closedby: 'any' } as Record<string, string>)}
         onClose={() => setExpandedCell(null)}
-        className="w-full max-w-2xl rounded-3xl"
+        className="w-full max-w-xl rounded-3xl"
       >
         {expandedCell && (
           <div className="bg-white rounded-3xl shadow-2xl border border-sky-100 overflow-hidden">
@@ -379,13 +453,13 @@ export function MonthlyPlannerPage({
                   {expandedCell.week.rangeLabel})
                 </h1>
                 <p className="text-xs text-slate-500">
-                  Manage tasks for this week directly or open the full Sunday–Saturday timetable.
+                  Independent monthly goals for this week (does not alter Weekly Timetable).
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setExpandedCell(null)}
-                aria-label="Close week details"
+                aria-label="Close week list"
                 className="p-2 rounded-xl text-slate-500 hover:bg-white/80"
               >
                 <X className="w-4 h-4" />
@@ -393,96 +467,81 @@ export function MonthlyPlannerPage({
             </div>
 
             <div className="p-6 space-y-4 max-h-[70dvh] overflow-y-auto planner-scroll">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const targetSunday = expandedCell.week.calendarWeekSunday;
-                    setExpandedCell(null);
-                    navigate(`/weekly?date=${targetSunday}`);
-                  }}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-pink-50 hover:bg-pink-100 text-pink-700 border border-pink-200 text-xs font-extrabold"
-                >
-                  <AnywhereDoorIcon className="w-4 h-4" />
-                  Open Detailed Weekly Timetable
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </button>
-
+              <div className="flex justify-end">
                 <button
                   type="button"
                   onClick={() =>
-                    onOpenTaskModal({
-                      mode: 'create',
-                      startDate: expandedCell.week.startDate,
-                      startTime: '09:00',
-                      endTime: '10:00',
-                    })
+                    openCreateForCell(expandedCell.monthNumber, expandedCell.week.weekNumber)
                   }
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#3B9AE1] hover:bg-[#2478CC] text-white text-xs font-bold"
                 >
                   <Plus className="w-4 h-4" />
-                  Add Task to Week
+                  Add Item to Week {expandedCell.week.weekNumber}
                 </button>
               </div>
 
               {expandedWeekTasks.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-sky-200 bg-[#F9FCFF] p-8 text-center text-sm text-slate-500">
-                  No tasks scheduled during {expandedCell.week.rangeLabel}. Click "Add Task to Week" to schedule one!
+                  No monthly items planned for {expandedCell.week.rangeLabel}.
                 </div>
               ) : (
                 <ul className="divide-y divide-slate-100">
-                  {expandedWeekTasks.map((t) => (
-                    <li key={t.occurrenceId} className="py-3 flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <input
-                          type="checkbox"
-                          checked={t.completed}
-                          onChange={(e) => void toggleCompletion(t, e.target.checked)}
-                          aria-label={`Mark ${t.title} completed`}
-                          className="w-4 h-4 accent-emerald-500 rounded shrink-0"
-                        />
-                        <span
-                          className="w-3 h-8 rounded-full shrink-0"
-                          style={{ backgroundColor: t.color }}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => onOpenTaskModal({ mode: 'edit', task: t })}
-                          className="text-left min-w-0"
-                        >
-                          <p
-                            className={`text-sm font-bold truncate ${
-                              t.completed ? 'line-through text-slate-400' : 'text-slate-800'
-                            }`}
-                          >
-                            {t.title}
-                          </p>
-                          <p className="text-xs text-slate-500">
-                            {formatReadableDate(t.occurrenceDate)} • {formatTime12h(t.startTime)} –{' '}
-                            {formatTime12h(t.endTime)}
-                          </p>
-                        </button>
-                      </div>
+                  {expandedWeekTasks.map((item) => {
+                    const completed = item.status === 'completed';
+                    return (
+                      <li key={item.id} className="py-3 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <input
+                            type="checkbox"
+                            checked={completed}
+                            onChange={(e) =>
+                              void toggleMonthlyTaskStatus(
+                                item.id,
+                                e.target.checked ? 'completed' : 'pending',
+                              )
+                            }
+                            aria-label={`Mark ${item.title} completed`}
+                            className="w-4 h-4 accent-emerald-500 rounded shrink-0"
+                          />
+                          <span
+                            className="w-3 h-7 rounded-full shrink-0"
+                            style={{ backgroundColor: item.color }}
+                          />
+                          <div className="min-w-0">
+                            <p
+                              className={`text-sm font-bold truncate ${
+                                completed ? 'line-through text-slate-400' : 'text-slate-800'
+                              }`}
+                            >
+                              {item.title}
+                            </p>
+                            {item.description && (
+                              <p className="text-xs text-slate-500 truncate">{item.description}</p>
+                            )}
+                          </div>
+                        </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => onOpenTaskModal({ mode: 'edit', task: t })}
-                          className="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-bold"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeleteTarget(t)}
-                          aria-label={`Delete ${t.title}`}
-                          className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </li>
-                  ))}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => openEditForItem(item)}
+                            aria-label={`Edit ${item.title}`}
+                            className="p-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(item)}
+                            aria-label={`Delete ${item.title}`}
+                            className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </div>
@@ -490,33 +549,155 @@ export function MonthlyPlannerPage({
         )}
       </dialog>
 
+      {/* Add / Edit Independent Monthly Task Modal */}
+      <dialog
+        ref={formDialogRef}
+        aria-labelledby={formDialogTitleId}
+        {...({ closedby: 'any' } as Record<string, string>)}
+        onClose={() => setFormOpen(false)}
+        className="w-full max-w-md rounded-3xl"
+      >
+        <div className="bg-white rounded-3xl shadow-2xl border border-sky-100 overflow-hidden">
+          <div className="bg-gradient-to-r from-[#EAF5FF] to-[#FFF2F7] px-6 py-4 flex items-center justify-between border-b border-sky-100">
+            <h1 id={formDialogTitleId} className="text-lg font-extrabold text-slate-800">
+              {editingItem ? 'Edit Monthly Item' : 'Add Monthly Plan Item'}
+            </h1>
+            <button
+              type="button"
+              onClick={() => setFormOpen(false)}
+              aria-label="Close monthly task form"
+              className="p-1.5 rounded-xl text-slate-500 hover:bg-white/80"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <form onSubmit={(e) => void handleSaveMonthlyItem(e)} className="p-6 space-y-4">
+            {formError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700"
+              >
+                {formError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="mt-month" className="block text-xs font-bold text-slate-700 mb-1">
+                  Month ({year})
+                </label>
+                <select
+                  id="mt-month"
+                  value={formMonth}
+                  onChange={(e) => setFormMonth(Number(e.target.value))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/50 text-sm font-semibold"
+                >
+                  {MONTH_NAMES.map((name, idx) => (
+                    <option key={name} value={idx + 1}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="mt-week" className="block text-xs font-bold text-slate-700 mb-1">
+                  Week
+                </label>
+                <select
+                  id="mt-week"
+                  value={formWeek}
+                  onChange={(e) => setFormWeek(Number(e.target.value))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/50 text-sm font-semibold"
+                >
+                  {Array.from(
+                    { length: getCalendarWeeksForMonthInYear(year, formMonth).length },
+                    (_, i) => i + 1,
+                  ).map((wk) => (
+                    <option key={wk} value={wk}>
+                      Week {wk}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="mt-title" className="block text-xs font-bold text-slate-700 mb-1">
+                Task / Goal Title <span className="text-rose-500">*</span>
+              </label>
+              <input
+                id="mt-title"
+                type="text"
+                required
+                autoFocus
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="e.g., Finish Physics Unit 3"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 text-sm"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="mt-desc" className="block text-xs font-bold text-slate-700 mb-1">
+                Notes (optional)
+              </label>
+              <textarea
+                id="mt-desc"
+                rows={2}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Chapters, milestones, or checklist notes..."
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50/50 text-sm"
+              />
+            </div>
+
+            <div>
+              <span className="block text-xs font-bold text-slate-700 mb-1.5">Tag Color</span>
+              <div className="flex flex-wrap gap-2">
+                {MONTHLY_COLORS.map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    aria-label={`Select color ${hex}`}
+                    onClick={() => setColor(hex)}
+                    className={`w-6 h-6 rounded-full border-2 ${
+                      color === hex ? 'border-slate-800 scale-110' : 'border-white shadow-xs'
+                    }`}
+                    style={{ backgroundColor: hex }}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setFormOpen(false)}
+                className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="px-5 py-2 rounded-xl bg-[#3B9AE1] hover:bg-[#2478CC] text-white text-xs font-bold"
+              >
+                {submitting ? 'Saving...' : editingItem ? 'Save Changes' : 'Add to Month'}
+              </button>
+            </div>
+          </form>
+        </div>
+      </dialog>
+
       <ConfirmDialog
         open={Boolean(deleteTarget)}
-        title="Delete this task?"
+        title="Delete monthly item?"
         message={`Are you sure you want to delete "${deleteTarget?.title}"?`}
-        confirmLabel={deleteTarget?.isRecurring ? 'Delete Entire Series' : 'Delete Task'}
-        secondaryAction={
-          deleteTarget?.isRecurring
-            ? {
-                label: 'Delete Only This Date',
-                onClick: () => {
-                  const target = deleteTarget;
-                  setDeleteTarget(null);
-                  if (target) void deleteTask(target.taskId, 'single', target.occurrenceDate);
-                },
-              }
-            : undefined
-        }
+        confirmLabel="Delete"
         onConfirm={() => {
-          const target = deleteTarget;
+          if (deleteTarget) void deleteMonthlyTask(deleteTarget.id);
           setDeleteTarget(null);
-          if (target) {
-            void deleteTask(
-              target.taskId,
-              target.isRecurring ? 'series' : 'single',
-              target.occurrenceDate,
-            );
-          }
         }}
         onCancel={() => setDeleteTarget(null)}
       />
