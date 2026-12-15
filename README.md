@@ -115,7 +115,7 @@ npx web-push generate-vapid-keys
 1. Create a **New Web Service** on Render connected to your GitHub repo (or use `render.yaml`).
 2. Configure:
    - **Root Directory**: `backend`
-   - **Build Command**: `npm ci && npm run build`
+   - **Build Command**: `npm ci --include=dev && npm run build`
    - **Start Command**: `npm start`
    - **Health Check Path**: `/api/health`
 3. Add Environment Variables in Render:

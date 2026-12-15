@@ -47,37 +47,48 @@ export async function ensureVapidKeys(): Promise<VapidKeys> {
   if (cachedVapidKeys) return cachedVapidKeys;
 
   if (env.vapidPublicKey && env.vapidPrivateKey) {
-    cachedVapidKeys = {
+    const envKeys: VapidKeys = {
       publicKey: env.vapidPublicKey,
       privateKey: env.vapidPrivateKey,
     };
-    webpush.setVapidDetails(env.vapidSubject, cachedVapidKeys.publicKey, cachedVapidKeys.privateKey);
-    return cachedVapidKeys;
+    cachedVapidKeys = envKeys;
+    webpush.setVapidDetails(env.vapidSubject, envKeys.publicKey, envKeys.privateKey);
+    return envKeys;
   }
 
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT config_key, config_value FROM system_config WHERE config_key IN ('vapid_public_key', 'vapid_private_key')`,
   );
 
-  const map = new Map(rows.map((r) => [String(r.config_key), String(r.config_value)]));
-  let publicKey = map.get('vapid_public_key');
-  let privateKey = map.get('vapid_private_key');
+  const map = new Map<string, string>(
+    rows.map((r) => [String(r.config_key), String(r.config_value)]),
+  );
+  const existingPublicKey = map.get('vapid_public_key');
+  const existingPrivateKey = map.get('vapid_private_key');
 
-  if (!publicKey || !privateKey) {
+  let resolvedKeys: VapidKeys;
+  if (existingPublicKey && existingPrivateKey) {
+    resolvedKeys = {
+      publicKey: existingPublicKey,
+      privateKey: existingPrivateKey,
+    };
+  } else {
     const generated = webpush.generateVAPIDKeys();
-    publicKey = generated.publicKey;
-    privateKey = generated.privateKey;
+    resolvedKeys = {
+      publicKey: generated.publicKey,
+      privateKey: generated.privateKey,
+    };
     await pool.query(
       `INSERT INTO system_config (config_key, config_value) VALUES ('vapid_public_key', ?), ('vapid_private_key', ?)
        ON DUPLICATE KEY UPDATE config_value = VALUES(config_value)`,
-      [publicKey, privateKey],
+      [resolvedKeys.publicKey, resolvedKeys.privateKey],
     );
     console.log('[web-push] Generated and persisted VAPID keys in MySQL');
   }
 
-  cachedVapidKeys = { publicKey, privateKey };
-  webpush.setVapidDetails(env.vapidSubject, publicKey, privateKey);
-  return cachedVapidKeys;
+  cachedVapidKeys = resolvedKeys;
+  webpush.setVapidDetails(env.vapidSubject, resolvedKeys.publicKey, resolvedKeys.privateKey);
+  return resolvedKeys;
 }
 
 function buildReminderCopy(

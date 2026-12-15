@@ -24,7 +24,10 @@ export function createApp() {
   app.use(helmet({ crossOriginResourcePolicy: false }));
   app.use(
     cors({
-      origin(origin, callback) {
+      origin(
+        origin: string | undefined,
+        callback: (err: Error | null, allow?: boolean) => void,
+      ) {
         if (!origin) {
           callback(null, true);
           return;
