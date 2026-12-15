@@ -10,6 +10,7 @@ import {
   dispatchPushToUser,
   ensureVapidKeys,
   evaluateDueRemindersForDay,
+  evaluatePersonalDueReminders,
 } from '../services/schedulerService.js';
 import { getNowInTimezone, isValidTimezone, normalizeTimeHHMMSS } from '../utils/dateUtils.js';
 import { notificationPrefsSchema, pushSubscriptionSchema } from '../utils/validation.js';
@@ -230,7 +231,7 @@ router.post('/test', async (req, res, next) => {
     let pushResult = { sent: 0, failed: 0 };
     if (subscriptionCount > 0) {
       pushResult = await dispatchPushToUser(userId, {
-        title: 'Doraemon Planner Test Bell 🔔',
+        title: 'MissPravs Doraemon Bell 🔔',
         body: 'Doraemon says: Your reminders and Web Push notifications are working smoothly! 💙',
         tag: `test-${Date.now()}`,
         url: '/settings',
@@ -259,7 +260,8 @@ router.get('/due', async (req, res, next) => {
     const { date, minutes } = getNowInTimezone(prefs.timezone || 'UTC');
     const tasks = await getExpandedTasksInRange(userId, date, date);
     const due = evaluateDueRemindersForDay(tasks, prefs, minutes, date);
-    res.json({ reminders: due, now: { date, minutes } });
+    const personalReminders = await evaluatePersonalDueReminders(userId, prefs, minutes, date);
+    res.json({ reminders: due, personalReminders, now: { date, minutes } });
   } catch (err) {
     next(err);
   }

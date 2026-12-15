@@ -6,6 +6,7 @@ import { pool } from '../config/db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { HttpError } from '../middleware/errorHandler.js';
 import { syncDailyCompletionRecord } from '../services/progressService.js';
+import { getNextCelebrationForUser } from '../services/celebrationService.js';
 import {
   findOverlappingTask,
   findRecurringOverlaps,
@@ -628,7 +629,7 @@ router.post('/:id/duplicate', async (req, res, next) => {
 
     const baseDate = body.occurrenceDate || existing.start_date;
     const durationMin = timeToMinutes(existing.end_time) - timeToMinutes(existing.start_time);
-    const dayEndLimit = 23 * 60;
+    const dayEndLimit = 24 * 60;
 
     // Find next non-overlapping slot on the same day starting right after the task (or earlier if at end of day)
     let candidateStart = timeToMinutes(existing.end_time);
@@ -647,12 +648,12 @@ router.post('/:id/duplicate', async (req, res, next) => {
         foundStart = candidateStart;
         break;
       }
-      candidateStart += 30;
+      candidateStart += 15;
     }
 
     if (foundStart === null) {
-      // Search from 08:00 forward
-      candidateStart = 8 * 60;
+      // Search from 06:00 forward
+      candidateStart = 6 * 60;
       while (candidateStart + durationMin <= dayEndLimit) {
         const startStr = `${String(Math.floor(candidateStart / 60)).padStart(2, '0')}:${String(
           candidateStart % 60,
@@ -666,7 +667,7 @@ router.post('/:id/duplicate', async (req, res, next) => {
           foundStart = candidateStart;
           break;
         }
-        candidateStart += 30;
+        candidateStart += 15;
       }
     }
 
@@ -730,6 +731,13 @@ router.patch('/:id/completion', async (req, res, next) => {
       throw new HttpError(404, 'Task not found');
     }
 
+    const [prevCompRows] = await pool.query<RowDataPacket[]>(
+      `SELECT completed FROM task_occurrence_completions
+       WHERE task_id = ? AND occurrence_date = ?`,
+      [taskId, occurrenceDate],
+    );
+    const wasAlreadyCompleted = Boolean(prevCompRows[0]?.completed);
+
     await pool.query(
       `INSERT INTO task_occurrence_completions (id, user_id, task_id, occurrence_date, completed, completed_at)
        VALUES (?, ?, ?, ?, ?, IF(? = TRUE, UTC_TIMESTAMP(), NULL))
@@ -743,7 +751,10 @@ router.patch('/:id/completion', async (req, res, next) => {
     const now = getNowInTimezone(tz);
     const dailyProgress = await syncDailyCompletionRecord(userId, occurrenceDate, now.date, now.minutes);
 
-    res.json({ ok: true, completed, occurrenceDate, dailyProgress });
+    const celebration =
+      completed && !wasAlreadyCompleted ? await getNextCelebrationForUser(userId) : null;
+
+    res.json({ ok: true, completed, occurrenceDate, dailyProgress, celebration });
   } catch (err) {
     next(err);
   }

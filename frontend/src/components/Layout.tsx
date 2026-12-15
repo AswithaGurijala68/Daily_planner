@@ -4,8 +4,10 @@ import {
   CalendarDays,
   CalendarRange,
   Check,
-  CheckCircle2,
-  LayoutDashboard,
+  CheckSquare,
+  Clock,
+  Home,
+  ListTodo,
   Loader2,
   LogOut,
   Menu,
@@ -16,11 +18,12 @@ import {
   X,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import { Link, NavLink, useLocation } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { usePlanner } from '../context/PlannerContext';
 import { CelebrationModal } from './CelebrationModal';
-import { DoraBellLogo } from './DoraemonDecor';
+import { MissPravsBrand } from './DoraemonDecor';
+import { TaskCelebrationOverlay } from './TaskCelebrationOverlay';
 import { TaskModal, type TaskModalInitialState } from './TaskModal';
 import { UndoToast } from './UndoToast';
 
@@ -28,12 +31,12 @@ interface LayoutProps {
   children: (openTaskModal: (initial: TaskModalInitialState) => void) => ReactNode;
 }
 
-const NAV_ITEMS = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard },
-  { to: '/weekly', label: 'Weekly Planner', icon: CalendarDays },
-  { to: '/monthly', label: 'Monthly Planner', icon: CalendarRange },
-  { to: '/categories', label: 'Categories', icon: Tags },
-  { to: '/settings', label: 'Notifications & Profile', icon: Settings },
+const PRIMARY_NAV = [
+  { to: '/', label: 'Home', icon: Home, end: true },
+  { to: '/weekly', label: 'Weekly Planner', icon: CalendarDays, end: false },
+  { to: '/monthly', label: 'Monthly Planner', icon: CalendarRange, end: false },
+  { to: '/personal', label: 'Personal Tasks', icon: ListTodo, end: false },
+  { to: '/pending', label: 'Pending Tasks', icon: CheckSquare, end: false },
 ];
 
 export function Layout({ children }: LayoutProps) {
@@ -45,8 +48,11 @@ export function Layout({ children }: LayoutProps) {
     liveNow,
     inPageReminders,
     dismissReminderBanner,
+    togglePersonalTaskStatus,
+    pendingPersonalCount,
   } = usePlanner();
   const location = useLocation();
+  const navigate = useNavigate();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -57,239 +63,286 @@ export function Layout({ children }: LayoutProps) {
   };
 
   return (
-    <div className="min-h-dvh flex bg-[#F5FAFF] text-slate-800">
-      <a href="#main-content" className="skip-link visually-hidden focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:bg-white focus:px-4 focus:py-2 focus:rounded-xl focus:shadow-lg focus:font-bold">
+    <div className="min-h-dvh flex flex-col doraemon-sky-bg text-slate-800">
+      <a
+        href="#main-content"
+        className="skip-link visually-hidden focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:bg-white focus:px-4 focus:py-2 focus:rounded-xl focus:shadow-lg focus:font-bold"
+      >
         Skip to main content
       </a>
 
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col w-64 shrink-0 bg-white border-r border-sky-100 px-4 py-6 justify-between">
-        <div>
-          <Link to="/" className="flex items-center gap-3 px-2">
-            <DoraBellLogo className="w-10 h-10 shrink-0" />
-            <div>
-              <span className="block text-lg font-extrabold text-slate-800 leading-none">
-                PocketBell
-              </span>
-              <span className="text-[11px] font-semibold text-sky-500">
-                Doraemon Student Planner
-              </span>
-            </div>
+      {/* Compact Full-Width Top Navigation Bar (No bulky sidebar) */}
+      <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-sky-100/90 px-3 sm:px-5 py-2 flex items-center justify-between gap-2 shadow-2xs">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            aria-label="Open navigation menu"
+            className="lg:hidden p-1.5 rounded-xl text-slate-600 hover:bg-sky-50"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+
+          {/* Top-left compact Home button + MissPravs Branding */}
+          <Link
+            to="/"
+            aria-label="Go to MissPravs Home"
+            className="inline-flex items-center gap-2 px-2 py-1 rounded-2xl hover:bg-sky-50/80 transition-colors shrink-0"
+          >
+            <MissPravsBrand compact />
           </Link>
 
-          <nav aria-label="Primary" className="mt-8 space-y-1.5">
-            {NAV_ITEMS.map((item) => {
+          {/* Compact Horizontal Pill Navigation */}
+          <nav aria-label="Primary" className="hidden lg:flex items-center gap-1 ml-2">
+            {PRIMARY_NAV.map((item) => {
               const Icon = item.icon;
               return (
                 <NavLink
                   key={item.to}
                   to={item.to}
-                  end={item.to === '/'}
+                  end={item.end}
                   className={({ isActive }) =>
-                    `flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-sm font-bold transition-all ${
+                    `inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
                       isActive
-                        ? 'bg-[#EBF6FF] text-[#2B86D6] shadow-xs'
-                        : 'text-slate-600 hover:bg-slate-50 hover:text-slate-800'
+                        ? 'bg-[#56B4F9] text-white shadow-xs shadow-sky-200'
+                        : 'text-slate-600 hover:bg-sky-50 hover:text-sky-700'
                     }`
                   }
                 >
-                  <Icon className="w-4 h-4 shrink-0" />
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
                   <span>{item.label}</span>
+                  {item.to === '/personal' && pendingPersonalCount > 0 && (
+                    <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-pink-500 text-white text-[10px] font-extrabold">
+                      {pendingPersonalCount}
+                    </span>
+                  )}
                 </NavLink>
               );
             })}
           </nav>
         </div>
 
-        <div className="rounded-2xl bg-gradient-to-br from-[#EBF6FF] to-[#FFF4F8] border border-sky-100 p-4">
-          <p className="text-xs font-extrabold text-slate-700">Today's Pocket Tip</p>
-          <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-            Drag across empty hours to block study time, and remember to schedule short breaks!
-          </p>
-        </div>
-      </aside>
-
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0">
-        {/* Top Header */}
-        <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-sky-100 px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              aria-label="Open navigation menu"
-              className="lg:hidden p-2 rounded-xl text-slate-600 hover:bg-sky-50"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-            <Link to="/" className="lg:hidden flex items-center gap-2">
-              <DoraBellLogo className="w-8 h-8" />
-              <span className="font-extrabold text-base text-slate-800">PocketBell</span>
-            </Link>
-            <div className="hidden sm:flex items-center gap-2 text-xs font-semibold text-slate-500">
-              <span>{liveNow.date}</span>
-              <span>•</span>
-              <span className="text-sky-600 font-bold">{liveNow.time12hWithSec}</span>
-            </div>
+        {/* Right Controls: Save Pill, Clock, Quick Add, Categories/Settings, Profile */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div aria-live="polite" className="hidden xl:flex items-center">
+            {saveStatus === 'saving' && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-50 text-sky-700 text-[11px] font-bold border border-sky-100">
+                <Loader2 className="w-3 h-3 animate-spin" />
+                Saving
+              </span>
+            )}
+            {saveStatus === 'saved' && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold border border-emerald-200">
+                <Check className="w-3 h-3" />
+                Saved
+              </span>
+            )}
+            {saveStatus === 'error' && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 text-[11px] font-bold border border-rose-200">
+                <AlertCircle className="w-3 h-3" />
+                Save failed
+              </span>
+            )}
           </div>
 
-          <div className="flex items-center gap-2.5">
-            {/* Save Status Pill */}
-            <div aria-live="polite" className="hidden sm:flex items-center">
-              {saveStatus === 'saving' && (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-50 text-sky-700 text-xs font-bold border border-sky-100">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  Saving...
-                </span>
-              )}
-              {saveStatus === 'saved' && (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-200">
-                  <Check className="w-3.5 h-3.5" />
-                  Saved to MySQL
-                </span>
-              )}
-              {saveStatus === 'error' && (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-50 text-rose-700 text-xs font-bold border border-rose-200">
-                  <AlertCircle className="w-3.5 h-3.5" />
-                  Save failed
-                </span>
-              )}
-            </div>
+          <span className="hidden md:inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-sky-50/80 border border-sky-100 text-[11px] font-bold text-sky-700">
+            <Clock className="w-3 h-3" />
+            {liveNow.time12hWithSec}
+          </span>
 
-            <button
-              type="button"
-              onClick={() =>
-                openTaskModal({
-                  mode: 'create',
-                  startDate: liveNow.date,
-                  startTime: '09:00',
-                  endTime: '10:00',
-                })
-              }
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#3B9AE1] hover:bg-[#2B86D6] text-white text-xs sm:text-sm font-bold shadow-sm shadow-sky-200 transition-colors"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add Task</span>
-            </button>
-
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setProfileMenuOpen((v) => !v)}
-                aria-expanded={profileMenuOpen}
-                aria-label="Account menu"
-                className="inline-flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-100 text-sm font-bold text-slate-700 transition-colors"
-              >
-                <span className="w-7 h-7 rounded-full bg-[#62B6F5] text-white flex items-center justify-center text-xs font-extrabold uppercase">
-                  {user?.displayName?.[0] || 'S'}
-                </span>
-                <span className="hidden md:inline max-w-[120px] truncate">
-                  {user?.displayName}
-                </span>
-              </button>
-
-              {profileMenuOpen && (
-                <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-white shadow-xl border border-sky-100 p-2 z-50">
-                  <div className="px-3 py-2 border-b border-slate-100">
-                    <p className="text-xs font-bold text-slate-800 truncate">{user?.displayName}</p>
-                    <p className="text-[11px] text-slate-500 truncate">{user?.email}</p>
-                  </div>
-                  <Link
-                    to="/settings"
-                    onClick={() => setProfileMenuOpen(false)}
-                    className="mt-1 flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-sky-50"
-                  >
-                    <UserIcon className="w-4 h-4 text-sky-500" />
-                    Profile &amp; Notifications
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setProfileMenuOpen(false);
-                      void logout();
-                    }}
-                    className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50"
-                  >
-                    <LogOut className="w-4 h-4" />
-                    Log out
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        </header>
-
-        {/* Database Save Error Banner */}
-        {saveError && (
-          <div
-            role="alert"
-            className="mx-4 sm:mx-6 mt-3 rounded-2xl bg-rose-50 border border-rose-200 px-4 py-3 flex items-center justify-between gap-3 text-sm text-rose-700"
+          <button
+            type="button"
+            onClick={() =>
+              openTaskModal({
+                mode: 'create',
+                startDate: liveNow.date,
+                startTime: '09:00',
+                endTime: '10:00',
+              })
+            }
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#3B9AE1] to-[#56B4F9] hover:from-[#2B86D6] hover:to-[#3B9AE1] text-white text-xs font-bold shadow-xs transition-all"
           >
-            <div className="flex items-center gap-2 font-medium">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{saveError}</span>
-            </div>
+            <Plus className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Add Session</span>
+          </button>
+
+          <Link
+            to="/categories"
+            aria-label="Task Categories"
+            title="Categories"
+            className={`hidden sm:inline-flex p-2 rounded-xl border transition-colors ${
+              location.pathname === '/categories'
+                ? 'bg-pink-50 border-pink-200 text-pink-600'
+                : 'bg-white border-sky-100 text-slate-500 hover:text-sky-600 hover:bg-sky-50'
+            }`}
+          >
+            <Tags className="w-4 h-4" />
+          </Link>
+
+          <Link
+            to="/settings"
+            aria-label="Notification & Profile Settings"
+            title="Settings & Notifications"
+            className={`hidden sm:inline-flex p-2 rounded-xl border transition-colors ${
+              location.pathname === '/settings'
+                ? 'bg-pink-50 border-pink-200 text-pink-600'
+                : 'bg-white border-sky-100 text-slate-500 hover:text-sky-600 hover:bg-sky-50'
+            }`}
+          >
+            <Settings className="w-4 h-4" />
+          </Link>
+
+          <div className="relative">
             <button
               type="button"
-              onClick={clearSaveError}
-              className="text-xs font-bold px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200"
+              onClick={() => setProfileMenuOpen((v) => !v)}
+              aria-expanded={profileMenuOpen}
+              aria-label="Account menu"
+              className="inline-flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-100 text-xs font-bold text-slate-700 transition-colors"
             >
-              Dismiss
+              <span className="w-6 h-6 rounded-full bg-gradient-to-br from-[#56B4F9] to-[#FF8FB8] text-white flex items-center justify-center text-[11px] font-extrabold uppercase">
+                {user?.displayName?.[0] || 'M'}
+              </span>
+              <span className="hidden xl:inline max-w-[100px] truncate">
+                {user?.displayName}
+              </span>
             </button>
-          </div>
-        )}
 
-        {/* In-Page Doraemon Reminder Toasts */}
-        {inPageReminders.length > 0 && (
-          <div
-            aria-live="polite"
-            className="fixed top-16 right-4 z-40 space-y-2 max-w-sm w-[calc(100vw-2rem)]"
-          >
-            {inPageReminders.map((rem) => (
-              <div
-                key={rem.id}
-                className="rounded-2xl bg-white border-2 border-sky-200 shadow-lg p-3.5 flex items-start gap-3"
-              >
-                <div className="w-9 h-9 rounded-xl bg-[#EBF6FF] text-[#2B86D6] flex items-center justify-center shrink-0">
-                  <Bell className="w-4 h-4" />
+            {profileMenuOpen && (
+              <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-white shadow-xl border border-sky-100 p-2 z-50">
+                <div className="px-3 py-2 border-b border-slate-100">
+                  <p className="text-xs font-bold text-slate-800 truncate">{user?.displayName}</p>
+                  <p className="text-[11px] text-slate-500 truncate">{user?.email}</p>
                 </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs font-extrabold text-slate-800">{rem.title}</p>
-                  <p className="text-xs text-slate-600 mt-0.5 leading-snug">{rem.body}</p>
-                </div>
+                <Link
+                  to="/categories"
+                  onClick={() => setProfileMenuOpen(false)}
+                  className="mt-1 flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-sky-50"
+                >
+                  <Tags className="w-4 h-4 text-pink-500" />
+                  Categories
+                </Link>
+                <Link
+                  to="/settings"
+                  onClick={() => setProfileMenuOpen(false)}
+                  className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-sky-50"
+                >
+                  <UserIcon className="w-4 h-4 text-sky-500" />
+                  Notifications &amp; Profile
+                </Link>
                 <button
                   type="button"
-                  onClick={() => dismissReminderBanner(rem.id)}
-                  aria-label="Dismiss reminder"
-                  className="p-1 rounded-lg text-slate-400 hover:text-slate-600"
+                  onClick={() => {
+                    setProfileMenuOpen(false);
+                    void logout();
+                  }}
+                  className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <LogOut className="w-4 h-4" />
+                  Log out
                 </button>
               </div>
-            ))}
+            )}
           </div>
-        )}
+        </div>
+      </header>
 
-        {/* Main View */}
-        <main id="main-content" tabIndex={-1} className="flex-1 p-4 sm:p-6 pb-24 lg:pb-8 max-w-[1440px] w-full mx-auto">
-          {children(openTaskModal)}
-        </main>
-      </div>
+      {/* Database Save Error Banner */}
+      {saveError && (
+        <div
+          role="alert"
+          className="mx-3 sm:mx-5 mt-2 rounded-2xl bg-rose-50 border border-rose-200 px-4 py-2.5 flex items-center justify-between gap-3 text-xs sm:text-sm text-rose-700"
+        >
+          <div className="flex items-center gap-2 font-medium">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{saveError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={clearSaveError}
+            className="text-xs font-bold px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
-      {/* Mobile Drawer Navigation */}
+      {/* In-Page Doraemon Reminder Toasts */}
+      {inPageReminders.length > 0 && (
+        <div
+          aria-live="polite"
+          className="fixed top-14 right-4 z-40 space-y-2 max-w-sm w-[calc(100vw-2rem)]"
+        >
+          {inPageReminders.map((rem) => (
+            <div
+              key={rem.id}
+              className="rounded-2xl bg-white/95 backdrop-blur-md border-2 border-sky-200 shadow-xl p-3.5 flex items-start gap-3"
+            >
+              <div className="w-9 h-9 rounded-xl bg-[#EAF5FF] text-[#2478CC] flex items-center justify-center shrink-0">
+                <Bell className="w-4 h-4" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-xs font-extrabold text-slate-800">{rem.title}</p>
+                <p className="text-xs text-slate-600 mt-0.5 leading-snug">{rem.body}</p>
+                {rem.sessionKind === 'personal' && rem.personalTaskId && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void togglePersonalTaskStatus(rem.personalTaskId!, 'completed');
+                        dismissReminderBanner(rem.id);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-[11px] font-bold"
+                    >
+                      Mark as Completed
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        dismissReminderBanner(rem.id);
+                        navigate(`/personal?action=snooze&taskId=${encodeURIComponent(rem.personalTaskId!)}`);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-sky-100 hover:bg-sky-200 text-sky-800 text-[11px] font-bold"
+                    >
+                      Remind Me Again
+                    </button>
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => dismissReminderBanner(rem.id)}
+                aria-label="Dismiss reminder"
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Full-Window Main Content Area */}
+      <main
+        id="main-content"
+        tabIndex={-1}
+        key={location.pathname}
+        className="flex-1 w-full px-2 sm:px-4 lg:px-5 py-3 pb-20 lg:pb-4 page-transition flex flex-col min-w-0"
+      >
+        {children(openTaskModal)}
+      </main>
+
+      {/* Mobile Slide Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
             className="fixed inset-0 bg-slate-900/35 backdrop-blur-xs"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="relative w-72 max-w-[80vw] bg-white h-full shadow-2xl p-5 flex flex-col justify-between z-10">
+          <div className="relative w-72 max-w-[82vw] bg-white h-full shadow-2xl p-5 flex flex-col justify-between z-10">
             <div>
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <DoraBellLogo className="w-9 h-9" />
-                  <span className="font-extrabold text-lg text-slate-800">PocketBell</span>
-                </div>
+                <MissPravsBrand compact />
                 <button
                   type="button"
                   onClick={() => setMobileMenuOpen(false)}
@@ -300,20 +353,23 @@ export function Layout({ children }: LayoutProps) {
                 </button>
               </div>
               <nav aria-label="Mobile" className="mt-6 space-y-1.5">
-                {NAV_ITEMS.map((item) => {
+                {[
+                  ...PRIMARY_NAV,
+                  { to: '/categories', label: 'Categories', icon: Tags, end: false },
+                  { to: '/settings', label: 'Notifications & Profile', icon: Settings, end: false },
+                ].map((item) => {
                   const Icon = item.icon;
-                  const active =
-                    item.to === '/'
-                      ? location.pathname === '/'
-                      : location.pathname.startsWith(item.to);
+                  const active = item.end
+                    ? location.pathname === item.to
+                    : location.pathname.startsWith(item.to);
                   return (
                     <Link
                       key={item.to}
                       to={item.to}
                       onClick={() => setMobileMenuOpen(false)}
-                      className={`flex items-center gap-3 px-3.5 py-3 rounded-2xl text-sm font-bold ${
+                      className={`flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-sm font-bold ${
                         active
-                          ? 'bg-[#EBF6FF] text-[#2B86D6]'
+                          ? 'bg-[#EAF5FF] text-[#2478CC]'
                           : 'text-slate-600 hover:bg-slate-50'
                       }`}
                     >
@@ -339,31 +395,26 @@ export function Layout({ children }: LayoutProps) {
         </div>
       )}
 
-      {/* Mobile Bottom Navigation Bar */}
+      {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Quick bottom navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-sky-100 px-2 py-1.5 flex items-center justify-around"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-sky-100 px-1 py-1.5 flex items-center justify-around"
       >
-        {[
-          { to: '/', label: 'Today', icon: LayoutDashboard },
-          { to: '/weekly', label: 'Weekly', icon: CalendarDays },
-          { to: '/monthly', label: 'Monthly', icon: CalendarRange },
-          { to: '/settings', label: 'Settings', icon: Settings },
-        ].map((item) => {
+        {PRIMARY_NAV.map((item) => {
           const Icon = item.icon;
           return (
             <NavLink
               key={item.to}
               to={item.to}
-              end={item.to === '/'}
+              end={item.end}
               className={({ isActive }) =>
-                `flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl text-[11px] font-bold ${
-                  isActive ? 'text-[#2B86D6]' : 'text-slate-500'
+                `flex flex-col items-center gap-0.5 px-2 py-1 rounded-xl text-[10px] font-bold ${
+                  isActive ? 'text-[#2478CC]' : 'text-slate-500'
                 }`
               }
             >
               <Icon className="w-4 h-4" />
-              <span>{item.label}</span>
+              <span className="truncate max-w-[60px]">{item.label.split(' ')[0]}</span>
             </NavLink>
           );
         })}
@@ -375,16 +426,8 @@ export function Layout({ children }: LayoutProps) {
         onClose={() => setTaskModalState(null)}
       />
       <CelebrationModal />
+      <TaskCelebrationOverlay />
       <UndoToast />
-      {/* Screen-reader friendly save status announcer */}
-      <span className="visually-hidden" aria-live="polite">
-        {saveStatus === 'saved' ? 'Changes saved to database.' : ''}
-      </span>
-      {saveStatus === 'saved' && (
-        <span className="hidden" aria-hidden="true">
-          <CheckCircle2 />
-        </span>
-      )}
     </div>
   );
 }

@@ -100,20 +100,90 @@ async function run() {
     });
     assert.equal(bMutate.status, 404);
 
-    // 6. Recurring per-date completion isolation
+    // 6. Recurring per-date completion isolation + 5-min precision + midnight endTime + celebration rotation
+    const fiveMinTask = await req('/tasks', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenA}` },
+      body: JSON.stringify({
+        title: 'Late Review',
+        startDate: '2026-12-15',
+        startTime: '23:05',
+        endTime: '24:00',
+      }),
+    });
+    assert.equal(fiveMinTask.status, 201);
+    const lateTaskId = fiveMinTask.body.id as string;
+
     const comp = await req(`/tasks/${taskId}/completion`, {
       method: 'PATCH',
       headers: { Authorization: `Bearer ${tokenA}` },
       body: JSON.stringify({ occurrenceDate: '2026-12-14', completed: true }),
     });
     assert.equal(comp.status, 200);
+    assert.ok(comp.body.celebration?.character?.id);
+    const firstChar = comp.body.celebration.character.id;
+
+    // Duplicate completion request must NOT trigger another celebration
+    const dupComp = await req(`/tasks/${taskId}/completion`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${tokenA}` },
+      body: JSON.stringify({ occurrenceDate: '2026-12-14', completed: true }),
+    });
+    assert.equal(dupComp.status, 200);
+    assert.equal(dupComp.body.celebration, null);
+
+    // Next completion rotates to a DIFFERENT character
+    const comp2 = await req(`/tasks/${lateTaskId}/completion`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${tokenA}` },
+      body: JSON.stringify({ occurrenceDate: '2026-12-15', completed: true }),
+    });
+    assert.equal(comp2.status, 200);
+    assert.ok(comp2.body.celebration?.character?.id);
+    assert.notEqual(comp2.body.celebration.character.id, firstChar);
 
     const aRange = await req('/tasks/range?startDate=2026-12-14&endDate=2026-12-21', {
       headers: { Authorization: `Bearer ${tokenA}` },
     });
-    assert.equal(aRange.body.tasks.length, 2);
+    assert.equal(aRange.body.tasks.length, 3);
     assert.equal(aRange.body.tasks[0].completed, true);
-    assert.equal(aRange.body.tasks[1].completed, false);
+    assert.equal(aRange.body.tasks[2].completed, false);
+
+    // 6b. Personal tasks CRUD + status + Remind Me Again + User B isolation
+    const ptCreate = await req('/personal-tasks', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenA}` },
+      body: JSON.stringify({
+        title: 'Take medicine',
+        description: 'With warm water',
+        dueDate: '2026-12-15',
+        reminderTime: '21:00',
+      }),
+    });
+    assert.equal(ptCreate.status, 201);
+    const ptId = ptCreate.body.task.id as string;
+
+    const ptListB = await req('/personal-tasks', {
+      headers: { Authorization: `Bearer ${tokenB}` },
+    });
+    assert.equal(ptListB.body.tasks.length, 0);
+
+    const ptComplete = await req(`/personal-tasks/${ptId}/status`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${tokenA}` },
+      body: JSON.stringify({ status: 'completed' }),
+    });
+    assert.equal(ptComplete.status, 200);
+    assert.equal(ptComplete.body.task.status, 'completed');
+
+    const ptSnooze = await req(`/personal-tasks/${ptId}/remind-again`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenA}` },
+      body: JSON.stringify({ dueDate: '2026-12-15', reminderTime: '21:30' }),
+    });
+    assert.equal(ptSnooze.status, 200);
+    assert.equal(ptSnooze.body.task.status, 'pending');
+    assert.equal(ptSnooze.body.task.reminderTime, '21:30');
 
     // 7. Forgot + reset password + login
     const fp = await req('/auth/forgot-password', {

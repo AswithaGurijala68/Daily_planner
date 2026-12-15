@@ -45,6 +45,34 @@ export interface TaskOccurrence {
   allowOverlap: boolean;
 }
 
+export interface PersonalTask {
+  id: string;
+  title: string;
+  description: string | null;
+  dueDate: string; // YYYY-MM-DD
+  reminderTime: string; // HH:MM
+  status: 'pending' | 'completed';
+  completedAt: string | null;
+  reminderEnabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CelebrationCharacterMeta {
+  id: 'doraemon' | 'dorami' | 'nobita' | 'shizuka' | 'gian' | 'suneo';
+  name: string;
+  imageUrl: string;
+  accentColor: string;
+  messages: string[];
+}
+
+export interface TaskCelebrationPayload {
+  id: string;
+  character: CelebrationCharacterMeta;
+  message: string;
+  taskTitle: string;
+}
+
 export interface DailyProgress {
   date: string;
   totalApplicable: number;
@@ -109,6 +137,15 @@ export interface EvaluatedReminder {
   title: string;
   body: string;
   sessionKind: 'work' | 'lunch' | 'break';
+}
+
+export interface EvaluatedPersonalReminder {
+  personalTaskId: string;
+  dueDate: string;
+  reminderTime: string;
+  reminderSignature: string;
+  title: string;
+  body: string;
 }
 
 export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';

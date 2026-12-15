@@ -1,6 +1,6 @@
-# PocketBell — Doraemon-Inspired Student Timetable & Productivity Planner
+# MissPravs — Me ❤️ Doraemon Timetable & Productivity Planner
 
-A full-stack personal student timetable, weekly & monthly planner, live session countdown, and reminder web application with a calm, pastel Doraemon-inspired aesthetic.
+A full-stack personal student timetable, weekly & yearly monthly planner, personal reminders, pending tasks tracker, live session countdown, and Web Push reminder web application with a cozy, pastel Doraemon-inspired aesthetic.
 
 ## Architecture Overview
 
@@ -10,14 +10,14 @@ A full-stack personal student timetable, weekly & monthly planner, live session 
 
 ## MySQL Database Schema
 
-Automatic migrations create and track these tables in `doraemon_planner`:
+Automatic migrations (`001_initial_schema.sql` and `002_personal_tasks_and_celebration.sql`) create and track these tables in `doraemon_planner`:
 - `schema_migrations`: Tracks applied SQL migration files.
 - `system_config`: Stores auto-generated VAPID keys when not supplied via `.env`.
-- `users` & `user_profiles` & `password_resets`: User credentials (`bcrypt`), display profile, timezone, and password reset tokens.
-- `task_categories`: Per-user categories (`Study`, `Coding`, `Assignments`, `Revision`, `Exams`, `Personal`, `Lunch`, `Break`, `Other` seeded automatically on signup).
-- `recurring_rules`: Weekly recurring schedule definitions (`days_of_week`, `start_date`, `end_date`).
-- `tasks`: One-time tasks, recurring templates, and single-occurrence exceptions/deletions.
-- `task_occurrence_completions`: Per-date completion status so recurring tasks never leak previous weeks' checkmarks.
+- `users`, `user_profiles`, `password_resets`: User credentials (`bcrypt`), display profile, timezone, celebration character rotation (`celebration_char_index`, `celebration_char_order`), and password reset tokens.
+- `task_categories`: Per-user categories (`Study`, `Coding`, `Assignments`, `Revision`, `Exams`, `Personal`, `Lunch`, `Break`, `Other`).
+- `recurring_rules`: Weekly recurring schedule definitions.
+- `tasks` & `task_occurrence_completions`: Scheduled sessions (6:00 AM – 12:00 AM midnight, 5-minute precision) and per-date completion records.
+- `personal_tasks` & `personal_sent_notifications`: Personal tasks/reminders with "Mark as Completed" and "Remind Me Again" support.
 - `notification_preferences`, `push_subscriptions`, `sent_notifications`: Notification settings, Web Push endpoints, and deduplication logs.
 - `daily_completions`: Daily progress & celebration tracking.
 

@@ -24,16 +24,16 @@ import type { TaskModalInitialState } from './TaskModal';
 
 interface TimetableGridProps {
   dates: string[]; // 7 YYYY-MM-DD strings (Sun..Sat)
-  startHour?: number; // default 8
-  endMinutes?: number; // e.g. 22*60+30 (10:30 PM) or 23*60 (11:00 PM)
+  startHour?: number; // default 6 (6:00 AM)
+  endMinutes?: number; // default 24 * 60 (12:00 AM midnight)
   selectedCategoryId?: string | null;
   highlightMonth?: number; // 1..12 for Monthly Planner to subtly dim out-of-month padding dates
   onOpenModal: (initial: TaskModalInitialState) => void;
 }
 
-const PIXELS_PER_HOUR = 64;
-const SNAP_MINUTES = 30;
-const MIN_DURATION_MINUTES = 30;
+const PIXELS_PER_HOUR = 60;
+const SNAP_MINUTES = 5;
+const MIN_DURATION_MINUTES = 10;
 
 type DragInteraction =
   | {
@@ -70,8 +70,8 @@ type DragInteraction =
 
 export function TimetableGrid({
   dates,
-  startHour = 8,
-  endMinutes = 22 * 60 + 30,
+  startHour = 6,
+  endMinutes = 24 * 60,
   selectedCategoryId = null,
   highlightMonth,
   onOpenModal,
@@ -446,7 +446,7 @@ export function TimetableGrid({
     if (tEnd <= tStart) return null;
 
     const top = minutesToTopPx(tStart);
-    const height = Math.max(26, minutesToTopPx(tEnd) - top);
+    const height = Math.max(24, minutesToTopPx(tEnd) - top);
     const textColor = getContrastTextColor(task.color);
     const isBeingDragged =
       drag &&
@@ -480,15 +480,16 @@ export function TimetableGrid({
         style={{
           top: `${top + 1}px`,
           height: `${height - 2}px`,
-          backgroundColor: task.color,
-          color: textColor,
+          backgroundColor: task.completed ? '#F1F5F9' : task.color,
+          color: task.completed ? '#64748B' : textColor,
+          borderLeft: `4px solid ${task.completed ? '#10B981' : 'rgba(15,23,42,0.22)'}`,
           backgroundImage:
             isLunch || isBreak
               ? 'repeating-linear-gradient(135deg, rgba(255,255,255,0.28) 0px, rgba(255,255,255,0.28) 6px, transparent 6px, transparent 12px)'
               : undefined,
         }}
-        className={`group absolute left-1 right-1 rounded-xl shadow-sm border border-black/10 px-2 py-1 select-none cursor-grab active:cursor-grabbing transition-shadow hover:shadow-md z-10 flex flex-col justify-between overflow-hidden ${
-          task.completed ? 'opacity-65' : ''
+        className={`group absolute left-1 right-1 rounded-xl shadow-xs border border-black/10 px-2 py-1 select-none cursor-grab active:cursor-grabbing transition-all hover:shadow-md z-10 flex flex-col justify-between overflow-hidden ${
+          task.completed ? 'opacity-80' : ''
         } ${isBeingDragged ? 'opacity-35' : ''}`}
       >
         {/* Top resize handle */}
@@ -826,8 +827,8 @@ export function TimetableGrid({
               })}
             </div>
 
-            {/* Scrollable Timetable Body */}
-            <div className="max-h-[680px] overflow-y-auto planner-scroll">
+            {/* Scrollable Full-Window Timetable Body */}
+            <div className="h-[calc(100dvh-195px)] min-h-[460px] overflow-y-auto planner-scroll">
               <div className="grid grid-cols-[76px_repeat(7,minmax(0,1fr))]">
                 {/* Time Labels Column */}
                 <div

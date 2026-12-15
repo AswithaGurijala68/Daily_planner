@@ -129,8 +129,8 @@ export function SettingsPage() {
       }>('/notifications/test', { method: 'POST', body: '{}' });
 
       triggerInAppNotificationPreview(
-        'Doraemon Test Bell',
-        'Doraemon says: Your reminders are ready to keep you right on track!',
+        'MissPravs Bell 🔔',
+        'Doraemon says: Your scheduled & personal reminders are ready to keep you on track!',
       );
       setTestResult(res.message);
     } catch (err) {

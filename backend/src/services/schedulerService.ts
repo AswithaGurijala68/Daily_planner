@@ -297,9 +297,94 @@ async function claimNotificationSlot(
   }
 }
 
+export interface EvaluatedPersonalReminder {
+  personalTaskId: string;
+  dueDate: string;
+  reminderTime: string;
+  reminderSignature: string;
+  title: string;
+  body: string;
+}
+
+interface PersonalDueRow extends RowDataPacket {
+  id: string;
+  title: string;
+  description: string | null;
+  due_date: string;
+  reminder_time: string;
+}
+
+export async function evaluatePersonalDueReminders(
+  userId: string,
+  prefs: NotifPrefRow,
+  currentMinutes: number,
+  todayStr: string,
+): Promise<EvaluatedPersonalReminder[]> {
+  if (prefs.quiet_hours_enabled) {
+    if (isTimeInQuietHours(currentMinutes, prefs.quiet_hours_start, prefs.quiet_hours_end)) {
+      return [];
+    }
+  }
+
+  const [rows] = await pool.query<PersonalDueRow[]>(
+    `SELECT id, title, description, due_date, reminder_time
+     FROM personal_tasks
+     WHERE user_id = ? AND status = 'pending' AND reminder_enabled = TRUE AND due_date = ?`,
+    [userId, todayStr],
+  );
+
+  const due: EvaluatedPersonalReminder[] = [];
+  for (const row of rows) {
+    const remTime = row.reminder_time.slice(0, 5);
+    const remMin = timeToMinutes(remTime);
+    if (currentMinutes >= remMin && currentMinutes - remMin <= 3) {
+      due.push({
+        personalTaskId: row.id,
+        dueDate: row.due_date,
+        reminderTime: remTime,
+        reminderSignature: `${row.due_date}_${remTime}`,
+        title: `Personal Reminder: ${row.title}`,
+        body: row.description
+          ? `${row.description} — MissPravs & Doraemon`
+          : `Reminder for "${row.title}" at ${remTime} 💙`,
+      });
+    }
+  }
+
+  return due;
+}
+
+async function claimPersonalNotificationSlot(
+  userId: string,
+  reminder: EvaluatedPersonalReminder,
+): Promise<boolean> {
+  try {
+    await pool.query(
+      `INSERT INTO personal_sent_notifications (id, user_id, personal_task_id, reminder_signature)
+       VALUES (?, ?, ?, ?)`,
+      [uuidv4(), userId, reminder.personalTaskId, reminder.reminderSignature],
+    );
+    return true;
+  } catch (err: unknown) {
+    const code = (err as { code?: string })?.code;
+    if (code === 'ER_DUP_ENTRY') {
+      return false;
+    }
+    throw err;
+  }
+}
+
 export async function dispatchPushToUser(
   userId: string,
-  payload: { title: string; body: string; tag: string; url?: string },
+  payload: {
+    title: string;
+    body: string;
+    tag: string;
+    url?: string;
+    kind?: 'scheduled' | 'personal';
+    personalTaskId?: string;
+    actions?: Array<{ action: string; title: string }>;
+  },
 ): Promise<{ sent: number; failed: number }> {
   await ensureVapidKeys();
   const [subs] = await pool.query<PushSubRow[]>(
@@ -322,6 +407,9 @@ export async function dispatchPushToUser(
           body: payload.body,
           tag: payload.tag,
           url: payload.url || '/weekly',
+          kind: payload.kind || 'scheduled',
+          personalTaskId: payload.personalTaskId,
+          actions: payload.actions,
         }),
       );
       sent += 1;
@@ -361,6 +449,26 @@ export async function runSchedulerTick(): Promise<void> {
           body: item.body,
           tag: `${item.taskId}-${item.occurrenceDate}-${item.type}`,
           url: '/weekly',
+          kind: 'scheduled',
+        });
+      }
+
+      const personalDue = await evaluatePersonalDueReminders(prefs.user_id, prefs, minutes, date);
+      for (const pItem of personalDue) {
+        const claimed = await claimPersonalNotificationSlot(prefs.user_id, pItem);
+        if (!claimed) continue;
+
+        await dispatchPushToUser(prefs.user_id, {
+          title: pItem.title,
+          body: pItem.body,
+          tag: `personal-${pItem.personalTaskId}-${pItem.reminderSignature}`,
+          url: `/personal?taskId=${pItem.personalTaskId}`,
+          kind: 'personal',
+          personalTaskId: pItem.personalTaskId,
+          actions: [
+            { action: 'complete', title: 'Mark as Completed' },
+            { action: 'snooze', title: 'Remind Me Again' },
+          ],
         });
       }
     }

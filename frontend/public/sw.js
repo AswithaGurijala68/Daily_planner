@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pocketbell-shell-v1';
+const CACHE_NAME = 'misspravs-shell-v2';
 const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icons/icon-192.png'];
 
 self.addEventListener('install', (event) => {
@@ -29,10 +29,13 @@ self.addEventListener('fetch', (event) => {
 
 self.addEventListener('push', (event) => {
   let payload = {
-    title: 'PocketBell Reminder',
-    body: 'Doraemon says: Time to check your schedule!',
-    tag: 'pocketbell-reminder',
+    title: 'MissPravs Doraemon Reminder',
+    body: 'Doraemon says: Time to check your schedule! 💙',
+    tag: 'misspravs-reminder',
     url: '/weekly',
+    kind: 'scheduled',
+    personalTaskId: undefined,
+    actions: undefined,
   };
 
   if (event.data) {
@@ -43,31 +46,48 @@ self.addEventListener('push', (event) => {
     }
   }
 
+  const notifOptions = {
+    body: payload.body,
+    icon: '/characters/doraemon.jpg',
+    badge: '/icons/icon-192.png',
+    tag: payload.tag,
+    renotify: false,
+    data: {
+      url: payload.url || '/weekly',
+      kind: payload.kind || 'scheduled',
+      personalTaskId: payload.personalTaskId || null,
+    },
+    ...(Array.isArray(payload.actions) ? { actions: payload.actions } : {}),
+  };
+
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
-      // Notify any visible tabs so they can update/deduplicate in-page banners
       for (const client of clients) {
         client.postMessage({
-          type: 'POCKETBELL_PUSH_RECEIVED',
+          type: 'MISSPRAVS_PUSH_RECEIVED',
           payload,
         });
       }
 
-      return self.registration.showNotification(payload.title, {
-        body: payload.body,
-        icon: '/icons/icon-192.png',
-        badge: '/icons/icon-192.png',
-        tag: payload.tag,
-        renotify: false,
-        data: { url: payload.url || '/weekly' },
-      });
+      return self.registration.showNotification(payload.title, notifOptions);
     }),
   );
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = event.notification.data?.url || '/';
+  const data = event.notification.data || {};
+  let targetUrl = data.url || '/';
+
+  if (data.kind === 'personal' && data.personalTaskId) {
+    if (event.action === 'complete') {
+      targetUrl = `/personal?action=complete&taskId=${encodeURIComponent(data.personalTaskId)}`;
+    } else if (event.action === 'snooze') {
+      targetUrl = `/personal?action=snooze&taskId=${encodeURIComponent(data.personalTaskId)}`;
+    } else {
+      targetUrl = `/personal?taskId=${encodeURIComponent(data.personalTaskId)}`;
+    }
+  }
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {

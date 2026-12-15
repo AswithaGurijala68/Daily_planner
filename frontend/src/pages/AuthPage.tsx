@@ -2,7 +2,11 @@ import { Eye, EyeOff, KeyRound, Lock, Mail, Sparkles, User } from 'lucide-react'
 import { useEffect, useId, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { apiRequest } from '../api/client';
-import { DoraBellLogo } from '../components/DoraemonDecor';
+import {
+  AnywhereDoorIcon,
+  MissPravsAvatar,
+  TakeCopterIcon,
+} from '../components/DoraemonDecor';
 import { useAuth } from '../context/AuthContext';
 
 type AuthMode = 'login' | 'signup' | 'forgot' | 'reset';
@@ -62,12 +66,8 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: AuthMode }) 
           body: JSON.stringify({ email }),
         });
         setInfoMessage(res.message);
-        if (res.devResetToken) {
-          setResetToken(res.devResetToken);
-        }
-        if (res.devResetUrl) {
-          setDevResetUrl(res.devResetUrl);
-        }
+        if (res.devResetToken) setResetToken(res.devResetToken);
+        if (res.devResetUrl) setDevResetUrl(res.devResetUrl);
       } else if (mode === 'reset') {
         const res = await apiRequest<{ message: string }>('/auth/reset-password', {
           method: 'POST',
@@ -85,35 +85,41 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: AuthMode }) 
   };
 
   return (
-    <div className="min-h-dvh bg-gradient-to-br from-[#EBF6FF] via-[#F9FCFF] to-[#FFF2F6] flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-white rounded-3xl shadow-xl shadow-sky-100/80 border border-sky-100 p-7 sm:p-8">
+    <div className="min-h-dvh doraemon-sky-bg flex items-center justify-center p-4">
+      <div className="w-full max-w-md bg-white/95 backdrop-blur-md rounded-3xl shadow-2xl shadow-sky-200/60 border-2 border-sky-100 p-7 sm:p-8">
         <div className="flex flex-col items-center text-center">
-          <div className="w-16 h-16 rounded-full bg-[#EBF6FF] flex items-center justify-center border border-sky-100 shadow-xs animate-float-soft">
-            <DoraBellLogo className="w-12 h-12" />
+          <div className="flex items-center gap-3">
+            <MissPravsAvatar character="doraemon" className="w-20 h-20 animate-float-soft" />
+            <MissPravsAvatar character="dorami" className="w-16 h-16 -ml-5 mt-3" />
           </div>
-          <h1 className="mt-4 text-2xl font-extrabold text-slate-800">
-            {mode === 'login' && 'Welcome back to PocketBell'}
-            {mode === 'signup' && 'Create your student planner'}
-            {mode === 'forgot' && 'Reset your password'}
-            {mode === 'reset' && 'Set a new password'}
+
+          <h1 className="mt-4 font-display text-3xl font-bold bg-gradient-to-r from-[#1D74C7] via-[#3898EC] to-[#F472B6] bg-clip-text text-transparent">
+            MissPravs
           </h1>
-          <p className="mt-1 text-xs sm:text-sm text-slate-500">
-            {mode === 'login' && 'Sign in to access your private weekly & monthly timetable.'}
-            {mode === 'signup' && 'Calm pastel scheduling, smart reminders, and daily progress.'}
-            {mode === 'forgot' && 'Enter your account email to receive password reset instructions.'}
-            {mode === 'reset' && 'Enter your reset token and choose a new password.'}
+          <p className="text-xs font-extrabold text-pink-500 tracking-wide">
+            Me ❤️ Doraemon
           </p>
+
+          <div className="mt-3 inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-50 border border-sky-100 text-[11px] font-bold text-sky-700">
+            <TakeCopterIcon className="w-3.5 h-3.5" />
+            <span>
+              {mode === 'login' && 'Open your Anywhere Door to your timetable'}
+              {mode === 'signup' && 'Create your cozy student planner'}
+              {mode === 'forgot' && 'Time Machine password recovery'}
+              {mode === 'reset' && 'Set a fresh new password'}
+            </span>
+            <AnywhereDoorIcon className="w-3.5 h-3.5" />
+          </div>
         </div>
 
-        {/* Mode Switch Tabs for Login / Signup */}
         {(mode === 'login' || mode === 'signup') && (
-          <div className="mt-6 grid grid-cols-2 gap-1.5 bg-sky-50/80 p-1 rounded-2xl border border-sky-100">
+          <div className="mt-5 grid grid-cols-2 gap-1.5 bg-sky-50/80 p-1 rounded-2xl border border-sky-100">
             <button
               type="button"
               onClick={() => switchMode('login')}
               className={`py-2 rounded-xl text-xs font-extrabold transition-all ${
                 mode === 'login'
-                  ? 'bg-white text-[#2B86D6] shadow-xs'
+                  ? 'bg-white text-[#2478CC] shadow-xs'
                   : 'text-slate-500 hover:text-slate-700'
               }`}
             >
@@ -124,7 +130,7 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: AuthMode }) 
               onClick={() => switchMode('signup')}
               className={`py-2 rounded-xl text-xs font-extrabold transition-all ${
                 mode === 'signup'
-                  ? 'bg-white text-[#2B86D6] shadow-xs'
+                  ? 'bg-white text-[#2478CC] shadow-xs'
                   : 'text-slate-500 hover:text-slate-700'
               }`}
             >
@@ -153,7 +159,7 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: AuthMode }) 
                 <button
                   type="button"
                   onClick={() => setMode('reset')}
-                  className="inline-flex items-center gap-1 font-extrabold text-[#2B86D6] underline"
+                  className="inline-flex items-center gap-1 font-extrabold text-[#2478CC] underline"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
                   Continue to Reset Password
@@ -177,7 +183,7 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: AuthMode }) 
                   autoComplete="name"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="e.g., Aswitha"
+                  placeholder="e.g., MissPravs"
                   className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/60 focus:bg-white text-sm"
                 />
               </div>
@@ -250,7 +256,7 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: AuthMode }) 
               </div>
               {mode === 'signup' && (
                 <p id={`${formId}-pwd-hint`} className="mt-1 text-[11px] text-slate-500">
-                  Minimum 8 characters. Secured with bcrypt hashing.
+                  Minimum 8 characters. Secured with bcrypt hashing in MySQL.
                 </p>
               )}
             </div>
@@ -299,7 +305,7 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: AuthMode }) 
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-3 px-4 rounded-2xl bg-[#3B9AE1] hover:bg-[#2B86D6] text-white font-extrabold text-sm shadow-md shadow-sky-200 disabled:opacity-60 transition-all"
+            className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-[#3B9AE1] to-[#56B4F9] hover:from-[#2B86D6] hover:to-[#3B9AE1] text-white font-extrabold text-sm shadow-md shadow-sky-200 disabled:opacity-60 transition-all"
           >
             {loading
               ? 'Please wait...'

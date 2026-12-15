@@ -95,3 +95,24 @@ export const pushSubscriptionSchema = z.object({
     auth: z.string().min(1).max(255),
   }),
 });
+
+export const personalTaskCreateSchema = z.object({
+  title: z.string().trim().min(1, 'Task title is required').max(255),
+  description: z.string().trim().max(2000).nullable().optional(),
+  dueDate: z.string().regex(dateRegex, 'Invalid dueDate (YYYY-MM-DD)'),
+  reminderTime: z.string().regex(timeRegex, 'Invalid reminderTime (HH:MM)'),
+  reminderEnabled: z.boolean().default(true),
+});
+
+export const personalTaskUpdateSchema = personalTaskCreateSchema.partial().extend({
+  status: z.enum(['pending', 'completed']).optional(),
+});
+
+export const personalTaskStatusSchema = z.object({
+  status: z.enum(['pending', 'completed']),
+});
+
+export const personalTaskRemindAgainSchema = z.object({
+  dueDate: z.string().regex(dateRegex, 'Invalid dueDate (YYYY-MM-DD)'),
+  reminderTime: z.string().regex(timeRegex, 'Invalid reminderTime (HH:MM)'),
+});

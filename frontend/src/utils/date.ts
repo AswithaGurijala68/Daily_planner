@@ -96,6 +96,65 @@ export function getMonthWeekSections(year: number, month: number): MonthWeekSect
   return sections;
 }
 
+export const MONTH_NAMES_SHORT = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const;
+
+export interface MonthCalendarWeek {
+  weekNumber: number;
+  startDate: string;
+  endDate: string;
+  calendarWeekSunday: string;
+  rangeLabel: string; // e.g. "Dec 1–5"
+  datesInMonth: string[];
+}
+
+/**
+ * Returns Sunday-to-Saturday week buckets clipped strictly to the days of (year, month).
+ * Guarantees every single day 1..daysInMonth belongs to exactly one Week 1..6 bucket without gaps or overlap.
+ */
+export function getCalendarWeeksForMonthInYear(year: number, month: number): MonthCalendarWeek[] {
+  const totalDays = getDaysInMonth(year, month);
+  const firstOfMonth = formatPlainDate(year, month, 1);
+  const lastOfMonth = formatPlainDate(year, month, totalDays);
+  let cursorSunday = getSundayOfWeek(firstOfMonth);
+  const shortMonth = MONTH_NAMES_SHORT[month - 1];
+  const weeks: MonthCalendarWeek[] = [];
+  let idx = 1;
+
+  while (cursorSunday <= lastOfMonth) {
+    const rawDates = getWeekDates(cursorSunday);
+    const datesInMonth = rawDates.filter((d) => parsePlainDate(d).month === month);
+    if (datesInMonth.length > 0) {
+      const firstDay = parsePlainDate(datesInMonth[0]).day;
+      const lastDay = parsePlainDate(datesInMonth[datesInMonth.length - 1]).day;
+      weeks.push({
+        weekNumber: idx,
+        startDate: datesInMonth[0],
+        endDate: datesInMonth[datesInMonth.length - 1],
+        calendarWeekSunday: cursorSunday,
+        rangeLabel: firstDay === lastDay ? `${shortMonth} ${firstDay}` : `${shortMonth} ${firstDay}–${lastDay}`,
+        datesInMonth,
+      });
+      idx += 1;
+    }
+    cursorSunday = addDays(cursorSunday, 7);
+  }
+
+  return weeks;
+}
+
 export function formatReadableDate(dateStr: string): string {
   const { year, month, day } = parsePlainDate(dateStr);
   const dt = new Date(Date.UTC(year, month - 1, day));
@@ -133,7 +192,7 @@ export function minutesToTimeHHMM(totalMinutes: number): string {
 
 export function formatTime12h(timeStr: string): string {
   const total = timeToMinutes(timeStr);
-  const h24 = Math.floor(total / 60);
+  const h24 = Math.floor(total / 60) % 24;
   const m = total % 60;
   const period = h24 >= 12 ? 'PM' : 'AM';
   const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
@@ -141,8 +200,9 @@ export function formatTime12h(timeStr: string): string {
 }
 
 export function formatHourLabel(hour24: number): string {
-  const period = hour24 >= 12 ? 'PM' : 'AM';
-  const h12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  const normalized = hour24 % 24;
+  const period = normalized >= 12 ? 'PM' : 'AM';
+  const h12 = normalized % 12 === 0 ? 12 : normalized % 12;
   return `${h12}:00 ${period}`;
 }
 

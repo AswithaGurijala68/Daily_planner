@@ -1,7 +1,7 @@
 import { CheckCircle2, Clock, Coffee, PlayCircle, Utensils } from 'lucide-react';
 import { usePlanner } from '../context/PlannerContext';
 import { formatTime12h, timeToMinutes } from '../utils/date';
-import { GoldenBellBadge } from './DoraemonDecor';
+import { PocketBellIcon } from './DoraemonDecor';
 
 function formatRemaining(secondsLeft: number): { label: string; minutesOnly: number } {
   const safe = Math.max(0, secondsLeft);
@@ -63,7 +63,7 @@ export function SessionCountdownCard() {
     >
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <GoldenBellBadge className="w-5 h-5" />
+          <PocketBellIcon className="w-5 h-5" />
           <h2 className="text-base font-bold text-slate-800">Current Focus &amp; Countdown</h2>
         </div>
         <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-sky-50 text-sky-700 border border-sky-100">

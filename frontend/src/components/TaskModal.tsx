@@ -1,8 +1,14 @@
 import { Bell, Coffee, Copy, Repeat, Trash2, Utensils, X } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { usePlanner, type TaskPayload } from '../context/PlannerContext';
 import type { TaskOccurrence } from '../types';
-import { DAY_NAMES_SHORT, getDayOfWeek, minutesToTimeHHMM, timeToMinutes } from '../utils/date';
+import {
+  DAY_NAMES_SHORT,
+  formatTime12h,
+  getDayOfWeek,
+  minutesToTimeHHMM,
+  timeToMinutes,
+} from '../utils/date';
 import { ConfirmDialog } from './ConfirmDialog';
 
 export interface TaskModalInitialState {
@@ -33,12 +39,23 @@ const PASTEL_PALETTE = [
 ];
 
 const QUICK_DURATIONS = [
+  { label: '15m', minutes: 15 },
+  { label: '25m', minutes: 25 },
   { label: '30m', minutes: 30 },
+  { label: '45m', minutes: 45 },
   { label: '1h', minutes: 60 },
   { label: '1.5h', minutes: 90 },
   { label: '2h', minutes: 120 },
   { label: '3h', minutes: 180 },
 ];
+
+function buildFiveMinuteOptions(minMinutes: number, maxMinutes: number): string[] {
+  const opts: string[] = [];
+  for (let m = minMinutes; m <= maxMinutes; m += 5) {
+    opts.push(minutesToTimeHHMM(m));
+  }
+  return opts;
+}
 
 export function TaskModal({ open, initial, onClose }: TaskModalProps) {
   const { categories, createTask, updateTask, deleteTask, duplicateTask, toggleCompletion } =
@@ -150,19 +167,46 @@ export function TaskModal({ open, initial, onClose }: TaskModalProps) {
     if (kind === 'lunch') {
       if (!title.trim() || title === 'Short Refresh Break') setTitle('Lunch Break');
       const sMin = timeToMinutes(startTime);
-      setEndTime(minutesToTimeHHMM(Math.min(23 * 60, sMin + 60)));
+      setEndTime(minutesToTimeHHMM(Math.min(24 * 60, sMin + 60)));
     } else if (kind === 'break') {
       if (!title.trim() || title === 'Lunch Break') setTitle('Short Refresh Break');
       const sMin = timeToMinutes(startTime);
-      setEndTime(minutesToTimeHHMM(Math.min(23 * 60, sMin + 30)));
+      setEndTime(minutesToTimeHHMM(Math.min(24 * 60, sMin + 30)));
     }
   };
 
   const applyDuration = (minutes: number) => {
     const sMin = timeToMinutes(startTime);
-    const nextEnd = Math.min(23 * 60, sMin + minutes);
+    const nextEnd = Math.min(24 * 60, sMin + minutes);
     setEndTime(minutesToTimeHHMM(nextEnd));
   };
+
+  const nudgeTime = (field: 'start' | 'end', delta: number) => {
+    if (field === 'start') {
+      const next = Math.max(0, Math.min(23 * 60 + 55, timeToMinutes(startTime) + delta));
+      const nextStr = minutesToTimeHHMM(next);
+      setStartTime(nextStr);
+      if (timeToMinutes(endTime) <= next) {
+        setEndTime(minutesToTimeHHMM(Math.min(24 * 60, next + 30)));
+      }
+    } else {
+      const minAllowed = timeToMinutes(startTime) + 5;
+      const next = Math.max(minAllowed, Math.min(24 * 60, timeToMinutes(endTime) + delta));
+      setEndTime(minutesToTimeHHMM(next));
+    }
+  };
+
+  const startOptions = useMemo(() => {
+    const base = buildFiveMinuteOptions(0, 23 * 60 + 55);
+    if (startTime && !base.includes(startTime)) base.push(startTime);
+    return base.sort();
+  }, [startTime]);
+
+  const endOptions = useMemo(() => {
+    const base = buildFiveMinuteOptions(5, 24 * 60);
+    if (endTime && !base.includes(endTime)) base.push(endTime);
+    return base.sort();
+  }, [endTime]);
 
   const toggleDay = (dow: number) => {
     setRecurrenceDays((prev) => {
@@ -406,34 +450,78 @@ export function TaskModal({ open, initial, onClose }: TaskModalProps) {
                 />
               </div>
               <div>
-                <label htmlFor={`${formId}-start`} className="block text-xs font-bold text-slate-700 mb-1">
-                  Start Time
-                </label>
-                <input
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor={`${formId}-start`} className="text-xs font-bold text-slate-700">
+                    Start (5m)
+                  </label>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => nudgeTime('start', -5)}
+                      className="px-1.5 py-0.5 rounded bg-sky-50 hover:bg-sky-100 text-[10px] font-bold text-sky-700"
+                    >
+                      -5m
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => nudgeTime('start', 5)}
+                      className="px-1.5 py-0.5 rounded bg-sky-50 hover:bg-sky-100 text-[10px] font-bold text-sky-700"
+                    >
+                      +5m
+                    </button>
+                  </div>
+                </div>
+                <select
                   id={`${formId}-start`}
                   name="startTime"
-                  type="time"
                   required
-                  step={900}
                   value={startTime}
                   onChange={(e) => setStartTime(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 text-sm"
-                />
+                  className="w-full px-2.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 text-sm font-semibold"
+                >
+                  {startOptions.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {formatTime12h(opt)}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div>
-                <label htmlFor={`${formId}-end`} className="block text-xs font-bold text-slate-700 mb-1">
-                  End Time
-                </label>
-                <input
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor={`${formId}-end`} className="text-xs font-bold text-slate-700">
+                    End (5m)
+                  </label>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => nudgeTime('end', -5)}
+                      className="px-1.5 py-0.5 rounded bg-pink-50 hover:bg-pink-100 text-[10px] font-bold text-pink-700"
+                    >
+                      -5m
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => nudgeTime('end', 5)}
+                      className="px-1.5 py-0.5 rounded bg-pink-50 hover:bg-pink-100 text-[10px] font-bold text-pink-700"
+                    >
+                      +5m
+                    </button>
+                  </div>
+                </div>
+                <select
                   id={`${formId}-end`}
                   name="endTime"
-                  type="time"
                   required
-                  step={900}
                   value={endTime}
                   onChange={(e) => setEndTime(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 text-sm"
-                />
+                  className="w-full px-2.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 text-sm font-semibold"
+                >
+                  {endOptions.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt === '24:00' ? '12:00 AM (Midnight)' : formatTime12h(opt)}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 

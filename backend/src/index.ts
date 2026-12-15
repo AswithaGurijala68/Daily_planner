@@ -11,6 +11,7 @@ import { errorHandler } from './middleware/errorHandler.js';
 import authRoutes from './routes/auth.js';
 import categoriesRoutes from './routes/categories.js';
 import notificationsRoutes from './routes/notifications.js';
+import personalTasksRoutes from './routes/personalTasks.js';
 import progressRoutes from './routes/progress.js';
 import tasksRoutes from './routes/tasks.js';
 import { ensureVapidKeys, startScheduler, stopScheduler } from './services/schedulerService.js';
@@ -39,6 +40,7 @@ export function createApp() {
   app.use('/api/auth', authRoutes);
   app.use('/api/categories', categoriesRoutes);
   app.use('/api/tasks', tasksRoutes);
+  app.use('/api/personal-tasks', personalTasksRoutes);
   app.use('/api/progress', progressRoutes);
   app.use('/api/notifications', notificationsRoutes);
 
